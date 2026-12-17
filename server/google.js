@@ -24,10 +24,15 @@ export function serviceAccountEmail() {
 function loadCredentials() {
   const file = process.env.GOOGLE_SERVICE_ACCOUNT_FILE;
   if (file && fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  const pasted = (process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '').trim();
+  // the first { or last } is easily missed when the key is copied by hand
+  const whole = `${pasted.startsWith('{') ? '' : '{'}${pasted}${pasted.endsWith('}') ? '' : '}'}`;
   try {
-    const c = JSON.parse(process.env.GOOGLE_SERVICE_ACCOUNT_JSON || '');
+    const c = JSON.parse(whole);
     if (c.private_key && c.client_email) return c;
   } catch { /* placeholder or broken value */ }
+  if (pasted) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON is not complete. Copy the whole service-account.json again, from the first { to the last }');
+  if (process.env.VERCEL) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON is not set in Vercel (or the app was not redeployed after adding it)');
   throw new Error(file ? `Key file "${file}" not found next to .env` : 'GOOGLE_SERVICE_ACCOUNT_JSON is not a valid key');
 }
 
