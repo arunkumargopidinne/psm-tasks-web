@@ -10,33 +10,35 @@ export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 /**
  * Two ways to keep the data, with the same functions on top (all, get, run, tx):
  * - normal server: a file on disk (node:sqlite);
- * - Vercel: an online Turso database. Each running copy of the server keeps a replica of it in /tmp, so reading is as fast
- *   as a local file; changes go to the online database, and refreshDb() fetches what other copies changed.
+ * - Vercel (DATA_SHEET_ID set): an in-memory database loaded from a Google spreadsheet; every change is written back to that
+ *   sheet (see sheetStore.js). The question bank lives in a separate in-memory part ("qb") that is filled from its own sheet
+ *   and never written to the data sheet.
  */
-const ONLINE = process.env.TURSO_DATABASE_URL || '';
+import * as store from './sheetStore.js';
+export const SHEET_DATA = !!store.DATA_SHEET;
+const QB = SHEET_DATA ? 'qb.' : '';
 async function open() {
-  if (!ONLINE) {
+  const { DatabaseSync } = await import('node:sqlite');
+  if (!SHEET_DATA) {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-    const { DatabaseSync } = await import('node:sqlite');
     const d = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
     d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     return d;
   }
-  const { default: Database } = await import('libsql');
-  const authToken = process.env.TURSO_AUTH_TOKEN;
-  if (process.env.TURSO_REPLICA === 'off') return new Database(ONLINE, { authToken });
-  const d = new Database(path.join(process.env.REPLICA_DIR || '/tmp', 'psm-replica.db'), { syncUrl: ONLINE, authToken });
-  d.sync();
+  const d = new DatabaseSync(':memory:');
+  d.exec("ATTACH DATABASE ':memory:' AS qb");
+  await store.boot(d);
   return d;
 }
 export const db = await open();
-/** Fetch what other copies of the server changed (nothing to do for a file on disk). */
-export function refreshDb() { if (ONLINE && process.env.TURSO_REPLICA !== 'off') db.sync(); }
+/** Before a request: pick up what other copies of the server saved (sheet mode only). */
+export const refreshDb = (force) => (SHEET_DATA ? store.pull(force) : Promise.resolve());
+/** After a request or background job: save this copy's changes to the data sheet (sheet mode only). */
+export const saveDb = () => (SHEET_DATA ? store.flush() : Promise.resolve());
+export const unsavedChanges = () => SHEET_DATA && store.hasChanges();
 
-// An online database is only checked for missing tables once per version of the schema. Raise this after changing a table.
-const SCHEMA_VERSION = '2026-12-17';
-const hasSettings = !!db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'settings'").get();
-const upToDate = !!ONLINE && hasSettings && db.prepare("SELECT value FROM settings WHERE key = '_schema_version'").get()?.value === SCHEMA_VERSION;
+// Tables, indexes and one-off fixes are checked at every start (quick, and each step does nothing when already done).
+const upToDate = false;
 
 if (!upToDate) {
 
@@ -211,7 +213,7 @@ CREATE TABLE IF NOT EXISTS interview_alerts (
 );
 
 -- Question bank: every question companies asked before (from the drill-down sheet, one row per question).
-CREATE TABLE IF NOT EXISTS bank_questions (
+CREATE TABLE IF NOT EXISTS ${QB}bank_questions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   company TEXT NOT NULL,
   name_key TEXT NOT NULL,         -- compact company name for matching
@@ -220,7 +222,7 @@ CREATE TABLE IF NOT EXISTS bank_questions (
   date TEXT, job_id TEXT, role TEXT, tech_stack TEXT, round TEXT, drill_link TEXT,
   qtype TEXT, domain TEXT, skill TEXT, topic TEXT, subtopic TEXT, difficulty TEXT, tab TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_bank_key ON bank_questions(name_key);
+CREATE INDEX IF NOT EXISTS ${QB}idx_bank_key ON bank_questions(name_key);
 
 -- Reference documents generated in Notion from a company's previous questions.
 CREATE TABLE IF NOT EXISTS refdoc_jobs (
@@ -512,5 +514,4 @@ if (!get("SELECT 1 FROM settings WHERE key = '_migr_session_template'")) {
 }
 
 if (!getSetting('questions_sheet') && process.env.QUESTIONS_SHEET) setSetting('questions_sheet', process.env.QUESTIONS_SHEET);
-if (ONLINE) setSetting('_schema_version', SCHEMA_VERSION);
 }

@@ -86,7 +86,7 @@ function SubmitForm({ task, onDone }) {
         ))}
         <button type="button" className="btn small ghost" onClick={() => setLinks([...links, ''])}><Icon name="plus" size={15} /> Add another link</button>
       </div>
-      <label>Attach files (screenshots, PDFs, sheets; max 4 MB in total)
+      <label>Attach files (screenshots, PDFs, sheets; max 1 MB each)
         <input type="file" multiple onChange={(e) => setFiles([...e.target.files])} />
       </label>
       {files.length > 0 && <div className="muted small">{files.map((f) => f.name).join(', ')}</div>}

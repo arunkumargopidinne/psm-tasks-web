@@ -6,7 +6,8 @@ import { get, run, UPLOAD_DIR } from './db.js';
 import { CLOUD } from './cloud.js';
 
 const newName = (file) => crypto.randomBytes(16).toString('hex') + path.extname(file.originalname).slice(0, 10);
-export const MAX_FILE_MB = CLOUD ? 4 : 20; // Vercel refuses requests over 4.5 MB
+// Vercel: files are kept in the data sheet (every saved change is a row there), so they must stay small
+export const MAX_FILE_MB = CLOUD ? 1 : 20;
 
 /** multer storage: `filename` is the stored name in both cases. */
 export const storage = {

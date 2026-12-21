@@ -9,8 +9,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "maxDuration": 300,
-      "includeFiles": "node_modules/@libsql/**"
+      "maxDuration": 300
     }
   },
   "rewrites": [

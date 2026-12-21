@@ -70,7 +70,19 @@ export function syncQuestionBank() {
   return running;
 }
 
-async function doSync() {
+/**
+ * Sheet-data mode (Vercel): each new copy of the server starts with an empty question bank. Fill it from the question sheet
+ * in the background, without recording a new sync time.
+ */
+let lastFill = 0;
+export function ensureQuestionBank() {
+  if (running || Date.now() - lastFill < 10 * 60_000 || get('SELECT 1 AS x FROM bank_questions LIMIT 1') || !getSettings().questions_sheet) return null;
+  lastFill = Date.now();
+  running = doSync(true).finally(() => (running = null));
+  return running;
+}
+
+async function doSync(quiet = false) {
   const link = getSettings().questions_sheet;
   const id = sheetIdOf(link);
   const status = { at: nowIso() };
@@ -111,6 +123,7 @@ async function doSync() {
     Object.assign(status, { ok: false, error: e.message.slice(0, 300) });
     if (/permission|403|not have access/i.test(e.message)) status.error = 'No access: share the question sheet with the service account as Viewer.';
   }
+  if (quiet) { if (!status.ok) console.error('[questions]', status.error); return status; }
   setSetting('_questions_status', JSON.stringify(status));
   if (status.ok) setSetting('_questions_synced_at', status.at);
   return status;

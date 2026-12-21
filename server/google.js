@@ -38,6 +38,14 @@ function loadCredentials() {
 
 /** Calls the Sheets API for one spreadsheet. `path` starts with '/' or '?' or ':'. */
 export async function sheetsApi(spreadsheetId, path, opts = {}) {
+  // tests only: a local stand-in for the Sheets API (never set in production)
+  const fake = process.env.SHEETS_API_BASE;
+  if (fake && /^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(fake)) {
+    const r = await fetch(`${fake}/${encodeURIComponent(spreadsheetId)}${path}`, { method: opts.method || 'GET', headers: { 'content-type': 'application/json' }, body: opts.data ? JSON.stringify(opts.data) : undefined });
+    const body = await r.json();
+    if (!r.ok) throw new Error(body?.error?.message || `HTTP ${r.status}`);
+    return body;
+  }
   const c = await serviceAccountClient();
   if (!c) throw new Error('No Google service account configured');
   try {

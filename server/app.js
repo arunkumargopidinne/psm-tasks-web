@@ -5,8 +5,8 @@ import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import path from 'node:path';
 import fs from 'node:fs';
-import { get, run, refreshDb } from './db.js';
-import { CLOUD, later } from './cloud.js';
+import { get, run, refreshDb, saveDb, unsavedChanges, SHEET_DATA } from './db.js';
+import { CLOUD, later, onAfterWork } from './cloud.js';
 import { requireAuth, issueToken, clearToken, publicUser, checkPassword, hashPassword } from './auth.js';
 import usersRouter from './routes/users.js';
 import tasksRouter, { downloadAttachment } from './routes/tasks.js';
@@ -17,6 +17,7 @@ import { backfillMonths } from './pipeline.js';
 import { tick, claimTick, releaseTick } from './scheduler.js';
 import { ensureAdmin } from './seed.js';
 import { MAX_FILE_MB } from './files.js';
+import { ensureQuestionBank } from './questionBank.js';
 
 if (!CLOUD) backfillMonths();
 ensureAdmin();
@@ -26,10 +27,20 @@ app.use(compression()); // gzip: the app downloads about 4x smaller on mobile da
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
-if (CLOUD) app.use('/api', (req, res, next) => {
-  res.set('Cache-Control', 'no-store');
-  // several copies of the server can run at once: start from the newest data
-  try { refreshDb(); next(); } catch (e) { console.error('[db]', e.message); res.status(503).json({ error: 'The database does not answer. Try again in a minute.' }); }
+if (CLOUD) app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+if (SHEET_DATA) onAfterWork(saveDb);
+if (SHEET_DATA) app.use('/api', async (req, res, next) => {
+  // several copies of the server can run at once: start from the newest data, and save changes before answering
+  try { await refreshDb(req.method !== 'GET'); } catch (e) { console.error('[data] read', e.message); }
+  const qb = ensureQuestionBank(); // a new copy of the server: load the question bank in the background
+  if (qb) later(qb);
+  const end = res.end;
+  res.end = function (...args) {
+    if (!unsavedChanges()) return end.apply(this, args);
+    saveDb().catch((e) => console.error('[data] save', e.message)).finally(() => end.apply(this, args));
+    return this;
+  };
+  next();
 });
 
 // ---------- timer (Vercel) ----------
