@@ -37,7 +37,9 @@ export function DayUpdateForm({ companyId, companies, rounds = [], onDone, onCan
   const pickRound = (e) => {
     const name = e.target.value;
     const r = list.find((x) => x.name.toLowerCase() === name.trim().toLowerCase());
-    setF({ ...f, round: name, ...(r && { status: r.status || f.status, appeared: r.estimated || r.appeared == null ? '' : String(r.appeared), cleared: r.cleared == null ? '' : String(r.cleared) }) });
+    // ...and its date, so yesterday's round is saved as yesterday's update
+    const day = r?.date && r.date <= todayIso() && r.date >= daysAgo(14) ? r.date : null;
+    setF({ ...f, round: name, ...(day && { date: day }), ...(r && { status: r.status || f.status, appeared: r.estimated || r.appeared == null ? '' : String(r.appeared), cleared: r.cleared == null ? '' : String(r.cleared) }) });
   };
   const existing = list.find((x) => x.name.toLowerCase() === f.round.trim().toLowerCase());
   const rejected = f.appeared !== '' && f.cleared !== '' && f.status === 'Completed' ? Number(f.appeared) - Number(f.cleared) : null;

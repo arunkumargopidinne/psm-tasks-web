@@ -9,6 +9,7 @@ import { NewTaskModal } from './Tasks.jsx';
 import { RefDocModal, RefDocProgress, useRefDocJob } from '../refdoc.jsx';
 import { DayUpdateForm, ConfirmCloseModal, CONFIRM_STATUSES } from '../dayUpdates.jsx';
 import { CompanyStudents } from '../irp.jsx';
+import { RejectedStudents } from '../rejected.jsx';
 
 // Sheet columns worth showing first; everything else goes under "All sheet fields"
 const KEY_FIELDS = ['Job Role', 'Package(LPA)', 'Company Category', 'Hiring Type', 'Training status', 'Requirement Communication Date', 'Process Start Date', 'Process End Date', 'Application  Last Date', 'Tech Stacks', 'Remarks'];
@@ -324,6 +325,7 @@ export default function CompanyDetail() {
         <div className="stack">
           <Rounds c={c} onSaved={saved} />
           {c.perms.canEdit && <CompanyStudents company={c} onFlash={setFlash} />}
+          {(CONFIRM_STATUSES.includes(c.std_status) || c.rejectedCount > 0) && <RejectedStudents company={c} onFlash={setFlash} />}
 
           <div className="card">
             <div className="card-head">

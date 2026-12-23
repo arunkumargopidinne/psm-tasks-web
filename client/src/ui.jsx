@@ -35,7 +35,7 @@ export function useLoad(fn, deps = []) {
     window.addEventListener('psm:online', load);
     return () => window.removeEventListener('psm:online', load);
   }, [lost, load]);
-  return { ...state, reload: load };
+  return { ...state, reload: load, setData: (data) => setState((s) => ({ ...s, data })) };
 }
 
 const STATUS = {

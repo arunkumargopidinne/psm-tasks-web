@@ -417,6 +417,7 @@ r.get('/:id', (req, res) => {
     refdoc: latestJob(c.id),
     confirmedOn: (() => { const d = P.parseSheetDate(data[s.col_confirm_date]); return d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : ''; })(),
     dayUpdates: listDayUpdates({ companyId: c.id, limit: 30 }),
+    rejectedCount: get('SELECT COUNT(*) AS n FROM rejected_students WHERE company_id = ?', c.id).n,
     relevance: /^irrel/i.test(data[s.col_relevance] || '') ? 'Irrelevant' : /^rel/i.test(data[s.col_relevance] || '') ? 'Relevant' : '',
     exclusive: /^(y|yes|true)/i.test(data[s.col_exclusive] || '') ? 'Yes' : /^(n|no|false)/i.test(data[s.col_exclusive] || '') ? 'No' : '',
     cols: { confirm: s.col_confirm_date, profiles: s.col_profiles, rsa: s.col_rsa, ref: s.col_ref_doc, drill: s.col_drilldown, assessment: s.col_assessment, training: s.col_training, reqDate: s.col_req_date },
@@ -458,10 +459,13 @@ r.patch('/:id', async (req, res) => {
     if (b.confirmedOn) P.setCompanyField(c.id, getSettings().col_confirm_date, toSheetDate(b.confirmedOn));
     if (b.relevance !== undefined) P.setCompanyField(c.id, getSettings().col_relevance, b.relevance);
     if (b.exclusive !== undefined) P.setCompanyField(c.id, getSettings().col_exclusive, b.exclusive);
-    // round numbers saved = today's day update for this company
+    // round numbers saved = a day update for this company, on the day the round took place (today if it has no date yet
+    // or is still ahead), so filling in yesterday's round does not show up under today
     if (roundsBefore) {
+      const today = P.isoDay(0);
       for (const x of roundChangesText(roundsBefore, P.roundsOf(P.companyData(c.id)))) {
-        addDayUpdate({ companyId: c.id, company: c.name, date: P.isoDay(0), round: x.round, text: x.text, by: req.user.id });
+        const date = /^\d{4}-\d{2}-\d{2}$/.test(x.date) && x.date <= today ? x.date : today;
+        addDayUpdate({ companyId: c.id, company: c.name, date, round: x.round, text: x.text, by: req.user.id });
       }
     }
     // closed: the company belongs to the month it was confirmed in (last, so the new row has every change above)
@@ -632,6 +636,98 @@ r.post('/:id/day-updates', async (req, res) => {
   try { sheet = (await flushDayUpdates()) >= 0 && get('SELECT sheet_written FROM day_updates WHERE id = ?', row.id)?.sheet_written ? 'saved' : 'off'; }
   catch (e) { sheet = 'failed'; console.warn('[day-updates]', e.message); }
   res.status(201).json({ ok: true, update: row, sheet });
+});
+
+// ================= rejected students: guidance after a closed company =================
+const REJ_STATUSES = ['Pending', 'Guided', 'Not reachable'];
+const canEditCompany = (user, id) => isStaff(user) || companyOwnerIds(id).includes(user.id);
+/** Same student in the IRP list: by student ID, else by the exact name. */
+const irpMatch = (code, name) =>
+  (code && get('SELECT id FROM irp_students WHERE removed = 0 AND (lower(code) = lower(?) OR lower(key) = lower(?)) LIMIT 1', code, code)?.id) ||
+  get('SELECT id FROM irp_students WHERE removed = 0 AND lower(name) = lower(?) LIMIT 1', name)?.id || null;
+const rejectedOf = (companyId) => all(
+  `SELECT r.*, g.name AS guided_by_name FROM rejected_students r LEFT JOIN users g ON g.id = r.guided_by
+   WHERE r.company_id = ? ORDER BY r.status = 'Pending' DESC, r.name COLLATE NOCASE`, companyId);
+
+/**
+ * One student per line, the ID and the name in any order: "Ravi Kumar, NW0012345", "NW0012345 Ravi Kumar",
+ * "Ravi Kumar (NW0012345)" or two columns pasted from a sheet. The ID is the part with a digit in it.
+ */
+export function parseStudentLines(text) {
+  const out = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const parts = line.replace(/[()]/g, ' ').split(/[\t,;|]+|\s+-\s+/).map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) continue;
+    let code = '', name = [];
+    for (const p of parts) {
+      const words = p.split(/\s+/);
+      const id = words.find((w) => /\d/.test(w) && /^[A-Za-z0-9_\-/.]{3,24}$/.test(w));
+      if (id && !code) { code = id; name.push(...words.filter((w) => w !== id)); } else name.push(...words);
+    }
+    const n = name.join(' ').replace(/\s+/g, ' ').trim();
+    if (n || code) out.push({ name: (n || code).slice(0, 120), code: code.slice(0, 40) });
+  }
+  return out;
+}
+
+r.get('/:id/rejected', (req, res) => {
+  const c = loadCompany(req, res);
+  if (!c) return;
+  res.json({ students: rejectedOf(c.id), statuses: REJ_STATUSES, canEdit: canEditCompany(req.user, c.id) });
+});
+r.post('/:id/rejected', (req, res) => {
+  const c = loadCompany(req, res);
+  if (!c) return;
+  if (!canEditCompany(req.user, c.id)) return res.status(403).json({ error: 'Only the ASE, an admin or the Ops team can add students' });
+  const b = req.body || {};
+  const round = String(b.round || '').trim().slice(0, 80);
+  const list = b.text != null ? parseStudentLines(b.text) : [{ name: String(b.name || '').trim().slice(0, 120), code: String(b.code || '').trim().slice(0, 40) }].filter((x) => x.name);
+  if (!list.length) return res.status(400).json({ error: 'Write at least one student name' });
+  if (list.length > 300) return res.status(400).json({ error: 'Add at most 300 students at a time' });
+  let added = 0, skipped = 0;
+  tx(() => {
+    for (const s of list) {
+      const dup = s.code
+        ? get('SELECT 1 AS x FROM rejected_students WHERE company_id = ? AND lower(code) = lower(?)', c.id, s.code)
+        : get("SELECT 1 AS x FROM rejected_students WHERE company_id = ? AND lower(name) = lower(?) AND COALESCE(code, '') = ''", c.id, s.name);
+      if (dup) { skipped++; continue; }
+      run('INSERT INTO rejected_students(company_id, name, code, round, irp_student_id, added_by) VALUES (?,?,?,?,?,?)',
+        c.id, s.name, s.code || null, round || null, irpMatch(s.code, s.name), req.user.id);
+      added++;
+    }
+  });
+  res.status(201).json({ added, skipped, students: rejectedOf(c.id) });
+});
+r.patch('/:id/rejected/:rid', (req, res) => {
+  const c = loadCompany(req, res);
+  if (!c) return;
+  if (!canEditCompany(req.user, c.id)) return res.status(403).json({ error: 'Only the ASE, an admin or the Ops team can change this' });
+  const row = get('SELECT * FROM rejected_students WHERE id = ? AND company_id = ?', Number(req.params.rid), c.id);
+  if (!row) return res.status(404).json({ error: 'Student not found' });
+  const b = req.body || {};
+  if (b.status !== undefined && !REJ_STATUSES.includes(b.status)) return res.status(400).json({ error: `Status must be one of: ${REJ_STATUSES.join(', ')}` });
+  const next = {
+    name: b.name !== undefined ? String(b.name).trim().slice(0, 120) || row.name : row.name,
+    code: b.code !== undefined ? String(b.code).trim().slice(0, 40) || null : row.code,
+    round: b.round !== undefined ? String(b.round).trim().slice(0, 80) || null : row.round,
+    status: b.status ?? row.status,
+    guidance: b.guidance !== undefined ? String(b.guidance).trim().slice(0, 3000) : row.guidance,
+  };
+  if (next.status === 'Guided' && !String(next.guidance || '').trim()) return res.status(400).json({ error: 'Write the guidance given before marking the student as guided' });
+  const guided = next.status !== 'Pending' && (row.status !== next.status || (next.guidance || '') !== (row.guidance || ''));
+  run(`UPDATE rejected_students SET name = ?, code = ?, round = ?, status = ?, guidance = ?, irp_student_id = ?,
+         guided_by = ?, guided_at = ? WHERE id = ?`,
+    next.name, next.code, next.round, next.status, next.guidance, irpMatch(next.code, next.name),
+    next.status === 'Pending' ? null : guided ? req.user.id : row.guided_by,
+    next.status === 'Pending' ? null : guided ? nowIso() : row.guided_at, row.id);
+  res.json({ students: rejectedOf(c.id) });
+});
+r.delete('/:id/rejected/:rid', (req, res) => {
+  const c = loadCompany(req, res);
+  if (!c) return;
+  if (!canEditCompany(req.user, c.id)) return res.status(403).json({ error: 'Only the ASE, an admin or the Ops team can remove students' });
+  run('DELETE FROM rejected_students WHERE id = ? AND company_id = ?', Number(req.params.rid), c.id);
+  res.json({ students: rejectedOf(c.id) });
 });
 
 // ================= reference documents (Notion) =================

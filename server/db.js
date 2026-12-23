@@ -319,6 +319,23 @@ CREATE TABLE IF NOT EXISTS irp_log (
 );
 CREATE INDEX IF NOT EXISTS idx_irp_log ON irp_log(student_id);
 
+-- Students rejected by a closed company (Hired & Closed / Rejected & Closed), and the guidance each was given (app only).
+CREATE TABLE IF NOT EXISTS rejected_students (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  code TEXT,                      -- student ID
+  round TEXT,                     -- round the student was rejected in
+  irp_student_id INTEGER REFERENCES irp_students(id) ON DELETE SET NULL, -- same student in the IRP list, when the ID matches
+  status TEXT NOT NULL DEFAULT 'Pending', -- Pending | Guided | Not reachable
+  guidance TEXT,                  -- what was discussed / what to work on
+  guided_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  guided_at TEXT,
+  added_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_rejected_company ON rejected_students(company_id);
+
 -- Files attached to a task when it is created (e.g. the assessment question paper).
 CREATE TABLE IF NOT EXISTS task_files (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

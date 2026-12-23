@@ -94,7 +94,7 @@ export function roundChangesText(before, after) {
     const same = old && old.name === r.name && (old.estimated ? null : old.appeared) === (r.estimated ? null : r.appeared) && old.cleared === r.cleared && old.status === r.status;
     if (same || (!r.happened && !old?.happened)) continue;
     const nums = [!r.estimated && r.appeared != null && `${r.appeared} appeared`, r.cleared != null && `${r.cleared} cleared`, r.rejected != null && `${r.rejected} rejected`].filter(Boolean).join(', ');
-    lines.push({ round: r.name, text: `${r.name}${r.status ? ` (${r.status})` : ''}${nums ? `: ${nums}` : ''}` });
+    lines.push({ round: r.name, date: r.date || '', text: `${r.name}${r.status ? ` (${r.status})` : ''}${nums ? `: ${nums}` : ''}` });
   }
   return lines;
 }

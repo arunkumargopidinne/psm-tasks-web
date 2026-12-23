@@ -26,7 +26,6 @@ export default function Updates() {
   const mine = useLoad(() => api('/companies?active=1'));
   useEffect(() => { if (sp.get('add')) { sp.delete('add'); setSp(sp, { replace: true }); } }, []);
 
-  const preset = (days) => setRange({ from: iso(new Date(Date.now() - days * 864e5)), to: today() });
   const d = list.data;
   const dates = d ? [...new Set(d.updates.map((u) => u.date))] : [];
   const missingIds = new Set((d?.missing || []).flatMap((m) => m.companies.map((c) => c.id)));
@@ -54,10 +53,10 @@ export default function Updates() {
 
       <div className="toolbar">
         <div className="seg">
-          <button type="button" className={range.from === today() && range.to === today() ? 'on' : ''} onClick={() => preset(0)}>Today</button>
-          <button type="button" onClick={() => setRange({ from: iso(new Date(Date.now() - 864e5)), to: iso(new Date(Date.now() - 864e5)) })}>Yesterday</button>
-          <button type="button" onClick={() => preset(6)}>7 days</button>
-          <button type="button" onClick={() => preset(29)}>30 days</button>
+          {[['Today', 0, 0], ['Yesterday', 1, 1], ['7 days', 6, 0], ['30 days', 29, 0]].map(([label, from, to]) => {
+            const r = { from: iso(new Date(Date.now() - from * 864e5)), to: iso(new Date(Date.now() - to * 864e5)) };
+            return <button key={label} type="button" className={range.from === r.from && range.to === r.to ? 'on' : ''} onClick={() => setRange(r)}>{label}</button>;
+          })}
         </div>
         <label className="row gap-s m0"><span className="small muted">From</span><input type="date" className="compact" value={range.from} max={range.to} onChange={(e) => setRange({ ...range, from: e.target.value })} /></label>
         <label className="row gap-s m0"><span className="small muted">To</span><input type="date" className="compact" value={range.to} min={range.from} max={today()} onChange={(e) => setRange({ ...range, to: e.target.value })} /></label>
