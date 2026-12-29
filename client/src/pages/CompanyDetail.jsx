@@ -4,11 +4,10 @@ import { api, fmtDate, fmtDateTime } from '../api.js';
 import { useAuth, useLoad, isStaff, Spinner, ErrorBox, Empty, StatusBadge, CompanyStatus, StatusToggle, Modal, useFlash, monthLabel, lpa, sheetNote } from '../ui.jsx';
 import { Icon } from '../icons.jsx';
 import { RoundFunnel } from '../charts.jsx';
-import { ScheduleForm, AssessmentForm, RemarksForm, RoundsEditor, SubmissionTracker, InterviewForm } from '../workflow.jsx';
+import { ScheduleForm, AssessmentForm, RemarksForm, RoundsEditor, SubmissionTracker } from '../workflow.jsx';
 import { NewTaskModal } from './Tasks.jsx';
 import { RefDocModal, RefDocProgress, useRefDocJob } from '../refdoc.jsx';
 import { DayUpdateForm, ConfirmCloseModal, CONFIRM_STATUSES } from '../dayUpdates.jsx';
-import { CompanyStudents } from '../irp.jsx';
 import { RejectedStudents } from '../rejected.jsx';
 
 // Sheet columns worth showing first; everything else goes under "All sheet fields"
@@ -192,7 +191,6 @@ const time12 = (t) => (t ? `${Number(t.slice(0, 2)) % 12 || 12}:${t.slice(3)} ${
 
 function Rounds({ c, onSaved }) {
   const [editing, setEditing] = useState(false);
-  const [interview, setInterview] = useState(false);
   const rows = c.rounds.map((r) => ({
     key: r.n, label: r.name,
     sub: [r.date && `${fmtDate(`${r.date}T00:00:00`)}${r.time ? `, ${time12(r.time)}` : ''}`, r.status].filter(Boolean).join(' · '),
@@ -204,23 +202,13 @@ function Rounds({ c, onSaved }) {
       <div className="card-head">
         <h3><Icon name="layers" /> Round-wise results</h3>
         {c.perms.canEdit && (
-          <span className="row gap-s wrap">
-            <button className="btn small ghost" onClick={() => setInterview(true)}><Icon name="calendar" size={15} /> Interview update</button>
-            <button className="btn small ghost" onClick={() => setEditing(true)}><Icon name="review" size={15} /> {c.rounds.length ? 'Update rounds' : 'Add rounds'}</button>
-          </span>
+          <button className="btn small ghost" onClick={() => setEditing(true)}><Icon name="review" size={15} /> {c.rounds.length ? 'Update rounds' : 'Add rounds'}</button>
         )}
       </div>
       {editing && (
         <Modal title={`Rounds: ${c.name}`} onClose={() => setEditing(false)} wide>
           <RoundsEditor companyId={c.id} rounds={c.rounds} options={c.roundOptions} onCancel={() => setEditing(false)}
-            onDone={(r) => { setEditing(false); onSaved(`Rounds saved.${r.announced ? ' The ASE has been alerted about the interview.' : ''}${sheetNote(r)}`); }} />
-        </Modal>
-      )}
-      {interview && (
-        <Modal title={`Interview update: ${c.name}`} onClose={() => setInterview(false)}>
-          <InterviewForm initial={{ companyId: c.id, company: c.name }} companies={[{ id: c.id, name: c.name, owners: c.owners }]} roundNames={c.roundOptions.names}
-            onCancel={() => setInterview(false)}
-            onDone={(r) => { setInterview(false); onSaved(`Interview saved.${r.announced ? (r.owners ? ' The ASE has been alerted.' : ' No ASE is assigned, so nobody was alerted.') : ''}${sheetNote(r)}`); }} />
+            onDone={(r) => { setEditing(false); onSaved(`Rounds saved.${sheetNote(r)}`); }} />
         </Modal>
       )}
       {!c.rounds.length ? (
@@ -324,7 +312,6 @@ export default function CompanyDetail() {
       <div className="split">
         <div className="stack">
           <Rounds c={c} onSaved={saved} />
-          {c.perms.canEdit && <CompanyStudents company={c} onFlash={setFlash} />}
           {(CONFIRM_STATUSES.includes(c.std_status) || c.rejectedCount > 0) && <RejectedStudents company={c} onFlash={setFlash} />}
 
           <div className="card">

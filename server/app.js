@@ -12,7 +12,7 @@ import usersRouter from './routes/users.js';
 import tasksRouter, { downloadAttachment } from './routes/tasks.js';
 import miscRouter from './routes/misc.js';
 import companiesRouter from './routes/companies.js';
-import irpRouter from './routes/irp.js';
+import placementsRouter from './routes/placements.js';
 import { backfillMonths } from './pipeline.js';
 import { tick, claimTick, releaseTick } from './scheduler.js';
 import { ensureAdmin } from './seed.js';
@@ -85,7 +85,7 @@ app.post('/api/auth/password', requireAuth, (req, res) => {
 app.use('/api/users', requireAuth, usersRouter);
 app.use('/api/tasks', requireAuth, tasksRouter);
 app.use('/api/companies', requireAuth, companiesRouter);
-app.use('/api/irp', requireAuth, irpRouter);
+app.use('/api/placements', requireAuth, placementsRouter);
 app.get('/api/attachments/:id', requireAuth, downloadAttachment);
 app.get('/api/task-files/:id', requireAuth, downloadAttachment);
 // Version of the built web app (changes on every `npm run build`): open windows compare it and refresh themselves.

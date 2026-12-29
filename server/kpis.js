@@ -7,6 +7,7 @@
 // plus counts by status and the per-company round table (cleared / rejected in each round type).
 import { all, getSettings } from './db.js';
 import { canonicalStatus, roundsOf, STATUSES, CONFIRM_STATUSES, parseSheetDate } from './pipeline.js';
+import { externalByMonth } from './placements.js';
 
 const num = (v) => Number(String(v ?? '').match(/\d+(\.\d+)?/)?.[0] || 0);
 export const NUMBER_COLS = { openings: 'No of Openings', applied: 'No of Students Applied', placed: 'No of Students Placed' };
@@ -102,14 +103,19 @@ export function kpiReport({ from, to, userId = null, statuses = [], detail = tru
   const everyone = rows;
   rows = rows.filter((c) => inRange(c.month));
   const projections = JSON.parse(s.kpi_projections || '{}');
+  // external placements (uploaded CSV) are for the whole team, so not shown on one ASE's report
+  const ext = userId ? null : externalByMonth();
   const perMonth = months.map((m) => ({
     month: m, ...kpisOf(rows.filter((c) => c.month === m), everyone.filter((c) => c.placementMonth === m)),
     projection: projections[m] || null, summary: monthSummary(rows.filter((c) => c.month === m)),
+    external: ext ? ext.get(m) || 0 : null,
   }));
   const table = detail ? rows.filter((c) => !statuses.length || statuses.includes(c.std || 'No status')) : [];
   const usedTypes = ROUND_TYPES.map(([t]) => t).concat('Other').filter((t) => table.some((c) => c.types[t]));
   return {
-    months, perMonth, total: { ...kpisOf(rows, everyone.filter((c) => inRange(c.placementMonth))), summary: monthSummary(rows) },
+    months, perMonth,
+    total: { ...kpisOf(rows, everyone.filter((c) => inRange(c.placementMonth))), summary: monthSummary(rows), external: ext ? perMonth.reduce((n, x) => n + x.external, 0) : null },
+    externalUploaded: !!ext,
     table, roundTypes: usedTypes, statuses: [...STATUSES, 'No status'],
   };
 }

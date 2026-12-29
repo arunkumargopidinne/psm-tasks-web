@@ -317,7 +317,7 @@ export function InterviewForm({ initial = {}, companies, roundNames, onDone, onC
           <select value={f.status} onChange={set('status')}>{['Yet to Start', 'In Progress', 'Completed'].map((x) => <option key={x}>{x}</option>)}</select>
         </label>
       </div>
-      <p className="muted small m0">On save, the ASE gets it in the app, as a phone notification and by email with a calendar invite, and it is posted to the team's Slack / Google Chat. They are reminded the evening before, on the morning, and before the time.</p>
+      <p className="muted small m0">On save, the ASE gets it in the app and as a phone notification, and it is posted to the team's Slack / Google Chat. They are reminded the evening before, on the morning, and before the time.</p>
       <div className="row end gap-s">
         {onCancel && <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>}
         <button className="btn primary" disabled={busy}><Icon name="send" size={15} /> {busy ? 'Saving...' : 'Save and alert the ASE'}</button>

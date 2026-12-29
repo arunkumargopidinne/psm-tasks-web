@@ -8,7 +8,6 @@ import { fetchTab, parseCsv, resolveOwners } from '../sheets.js';
 import { later } from '../cloud.js';
 import { queueAppend, queueStatus, writeCompanyNow, sheetTabTitles } from '../sheetWriter.js';
 import * as P from '../pipeline.js';
-import { announceInterviews, syncCalendar, digestText, postToChannels } from '../interviews.js';
 import { isSheetLink, recount } from '../assignments.js';
 import { addDayUpdate, flushDayUpdates, roundChangesText, listDayUpdates } from '../dayUpdates.js';
 import { kpiReport } from '../kpis.js';
@@ -253,37 +252,6 @@ r.get('/kpis', (req, res) => {
   res.json(out);
 });
 
-// ================= interviews (round dates) =================
-/** Interviews from `back` days ago through `days` ahead. ASEs see their companies, admins and Ops see all. */
-r.get('/interviews', (req, res) => {
-  const days = Math.min(90, Math.max(0, Number(req.query.days) || 7));
-  const back = Math.min(30, Math.max(0, Number(req.query.back) || 0));
-  const from = P.isoDay(-back), to = P.isoDay(days);
-  const list = P.interviewsBetween(from, to, isStaff(req.user) ? null : req.user.id).map(({ ownerIds, ...x }) => x);
-  const byDay = (d) => list.filter((x) => x.date === d);
-  res.json({
-    today: P.isoDay(0), tomorrow: P.isoDay(1), list, canEdit: isStaff(req.user),
-    // ready-made messages for the WhatsApp share button
-    share: { today: byDay(P.isoDay(0)).length ? digestText(P.isoDay(0), byDay(P.isoDay(0))) : '', tomorrow: byDay(P.isoDay(1)).length ? digestText(P.isoDay(1), byDay(P.isoDay(1))) : '' },
-  });
-});
-
-/** Admin: send a test message to the Slack / Google Chat channels. */
-r.post('/interviews/test-channels', requireRole('admin'), async (req, res) => {
-  const out = await postToChannels('PSM Tasks: interview alerts will be posted in this channel.');
-  if (!Object.keys(out).length) return res.status(400).json({ error: 'Add a Slack or Google Chat webhook URL first, then save.' });
-  res.json(out);
-});
-r.post('/interviews/calendar-sync', requireRole('admin'), async (req, res) => {
-  try {
-    const r2 = await syncCalendar();
-    if (!r2) return res.status(400).json({ error: 'Set the calendar ID first (and the Google service account).' });
-    res.json(r2);
-  } catch (e) {
-    res.status(502).json({ error: e.message });
-  }
-});
-
 // ================= analytics =================
 /**
  * Round-wise funnel for a month (or all months): per round name, students appeared / cleared / rejected,
@@ -442,7 +410,7 @@ r.patch('/:id', async (req, res) => {
   if (b.relevance !== undefined && !['Relevant', 'Irrelevant', ''].includes(b.relevance)) return res.status(400).json({ error: 'Relevance must be Relevant or Irrelevant' });
   if (b.exclusive !== undefined && !['Yes', 'No', ''].includes(b.exclusive)) return res.status(400).json({ error: 'Exclusive must be Yes or No' });
 
-  let statusResult = null, rsaClosed = [], changedDates = [], moved = null;
+  let statusResult = null, rsaClosed = [], moved = null;
   const remarks = { ...(b.remarks || {}) };
   if (b.rsa !== undefined) remarks.rsa = b.rsa; // older clients
   for (const k of ['ref', 'drill', 'rsa']) if (remarks[k] !== undefined) remarks[k] = String(remarks[k] ?? '').trim();
@@ -455,7 +423,7 @@ r.patch('/:id', async (req, res) => {
       P.setCompanyField(c.id, col, v);
     }
     if (Object.keys(remarks).length) rsaClosed = P.saveRemarks(c.id, remarks, req.user.id);
-    if (Array.isArray(b.rounds)) changedDates = P.saveRounds(c.id, b.rounds);
+    if (Array.isArray(b.rounds)) P.saveRounds(c.id, b.rounds);
     if (b.confirmedOn) P.setCompanyField(c.id, getSettings().col_confirm_date, toSheetDate(b.confirmedOn));
     if (b.relevance !== undefined) P.setCompanyField(c.id, getSettings().col_relevance, b.relevance);
     if (b.exclusive !== undefined) P.setCompanyField(c.id, getSettings().col_exclusive, b.exclusive);
@@ -482,49 +450,7 @@ r.patch('/:id', async (req, res) => {
     }
   }
   if (rsaClosed.length) await notifyOthers(reviewers, req.user, { type: 'approved', title: `RSA remarks updated: ${c.name}`, body: `${req.user.name}: ${String(remarks.rsa || '').slice(0, 200)}`, url: `/companies/${c.id}` });
-  let announced = [];
-  if (changedDates.length) {
-    announced = await announceInterviews(c.id, changedDates, req.user.id).catch((e) => { console.warn('[interviews]', e.message); return []; });
-    later(syncCalendar().catch(() => {}));
-  }
-  res.json({ ok: true, rsaTaskId: statusResult?.rsaTaskId || null, announced: announced.length, moved, ...sheet });
-});
-
-/**
- * One interview update from the company side (admin, Ops or the ASE): round + date + time. Updates that round
- * (matched by number, else by name, else the next free round) and alerts the ASE(s) right away.
- */
-r.post('/:id/interviews', async (req, res) => {
-  const c = loadCompany(req, res);
-  if (!c) return;
-  const owners = companyOwnerIds(c.id);
-  if (!isStaff(req.user) && !owners.includes(req.user.id)) return res.status(403).json({ error: 'Only the ASE, an admin or the Ops team can update interviews' });
-  const b = req.body || {};
-  const name = String(b.name || '').trim();
-  if (!name) return res.status(400).json({ error: 'Which round is it? (e.g. Technical Round 1)' });
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '')) return res.status(400).json({ error: 'Pick the interview date' });
-  if (b.time && !P.parseTime(b.time)) return res.status(400).json({ error: 'Pick a valid time' });
-  const rounds = P.roundsOf(JSON.parse(c.data_json || '{}'));
-  let slot = Number(b.n) ? rounds.find((x) => x.n === Number(b.n)) : null;
-  slot ||= rounds.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
-  let n = slot?.n;
-  if (!n) {
-    const used = new Set(rounds.map((x) => x.n));
-    n = Array.from({ length: P.ROUND_COUNT }, (_, i) => i + 1).find((k) => !used.has(k));
-    if (!n) return res.status(400).json({ error: `This company already has ${P.ROUND_COUNT} rounds. Edit an existing one.` });
-  }
-  const next = rounds.filter((x) => x.n !== n).map((x) => ({ ...x, appeared: x.estimated ? '' : x.appeared ?? '', cleared: x.cleared ?? '' }));
-  next.push({
-    n, name, date: b.date, time: P.parseTime(b.time || ''),
-    status: P.ROUND_STATUSES.includes(b.status) ? b.status : slot?.status || 'Yet to Start',
-    appeared: slot && !slot.estimated ? slot.appeared ?? '' : '', cleared: slot?.cleared ?? '',
-  });
-  let changed;
-  try { changed = tx(() => P.saveRounds(c.id, next)); } catch (e) { return res.status(e.status || 500).json({ error: e.message }); }
-  const sheet = await writeCompanyNow(c.id);
-  const announced = await announceInterviews(c.id, changed, req.user.id).catch((e) => { console.warn('[interviews]', e.message); return []; });
-  later(syncCalendar().catch(() => {}));
-  res.json({ ok: true, n, announced: announced.length, owners: owners.length, ...sheet });
+  res.json({ ok: true, rsaTaskId: statusResult?.rsaTaskId || null, moved, ...sheet });
 });
 
 /** Previously asked questions + drill-down links of this company, as a Word document. */
@@ -641,10 +567,6 @@ r.post('/:id/day-updates', async (req, res) => {
 // ================= rejected students: guidance after a closed company =================
 const REJ_STATUSES = ['Pending', 'Guided', 'Not reachable'];
 const canEditCompany = (user, id) => isStaff(user) || companyOwnerIds(id).includes(user.id);
-/** Same student in the IRP list: by student ID, else by the exact name. */
-const irpMatch = (code, name) =>
-  (code && get('SELECT id FROM irp_students WHERE removed = 0 AND (lower(code) = lower(?) OR lower(key) = lower(?)) LIMIT 1', code, code)?.id) ||
-  get('SELECT id FROM irp_students WHERE removed = 0 AND lower(name) = lower(?) LIMIT 1', name)?.id || null;
 const rejectedOf = (companyId) => all(
   `SELECT r.*, g.name AS guided_by_name FROM rejected_students r LEFT JOIN users g ON g.id = r.guided_by
    WHERE r.company_id = ? ORDER BY r.status = 'Pending' DESC, r.name COLLATE NOCASE`, companyId);
@@ -691,8 +613,8 @@ r.post('/:id/rejected', (req, res) => {
         ? get('SELECT 1 AS x FROM rejected_students WHERE company_id = ? AND lower(code) = lower(?)', c.id, s.code)
         : get("SELECT 1 AS x FROM rejected_students WHERE company_id = ? AND lower(name) = lower(?) AND COALESCE(code, '') = ''", c.id, s.name);
       if (dup) { skipped++; continue; }
-      run('INSERT INTO rejected_students(company_id, name, code, round, irp_student_id, added_by) VALUES (?,?,?,?,?,?)',
-        c.id, s.name, s.code || null, round || null, irpMatch(s.code, s.name), req.user.id);
+      run('INSERT INTO rejected_students(company_id, name, code, round, added_by) VALUES (?,?,?,?,?)',
+        c.id, s.name, s.code || null, round || null, req.user.id);
       added++;
     }
   });
@@ -715,9 +637,9 @@ r.patch('/:id/rejected/:rid', (req, res) => {
   };
   if (next.status === 'Guided' && !String(next.guidance || '').trim()) return res.status(400).json({ error: 'Write the guidance given before marking the student as guided' });
   const guided = next.status !== 'Pending' && (row.status !== next.status || (next.guidance || '') !== (row.guidance || ''));
-  run(`UPDATE rejected_students SET name = ?, code = ?, round = ?, status = ?, guidance = ?, irp_student_id = ?,
+  run(`UPDATE rejected_students SET name = ?, code = ?, round = ?, status = ?, guidance = ?,
          guided_by = ?, guided_at = ? WHERE id = ?`,
-    next.name, next.code, next.round, next.status, next.guidance, irpMatch(next.code, next.name),
+    next.name, next.code, next.round, next.status, next.guidance,
     next.status === 'Pending' ? null : guided ? req.user.id : row.guided_by,
     next.status === 'Pending' ? null : guided ? nowIso() : row.guided_at, row.id);
   res.json({ students: rejectedOf(c.id) });

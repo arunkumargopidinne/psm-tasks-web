@@ -5,8 +5,8 @@ import { Icon } from '../icons.jsx';
 
 const ROLE_HELP = {
   admin: 'Full access: settings, team, every company and task.',
-  ops: 'Ops team: every company. Posts interview updates and assignments from the company side, assigns ASEs, reviews tasks. No settings or team changes.',
-  mentor: 'Mentor: sees and updates the IRP students assigned to them in the IRP sheet, and their own tasks.',
+  ops: 'Ops team: every company. Updates companies, rounds and assignments, assigns ASEs and tasks. No settings or team changes.',
+  mentor: 'Mentor: sees and updates their own tasks.',
   employee: 'ASE: sees and works only on the companies assigned to them.',
 };
 const ROLE_BADGE = { admin: 'indigo', ops: 'gold', mentor: 'blue', employee: 'gray' };

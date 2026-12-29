@@ -12,7 +12,7 @@ const ACTION_LABEL = {
 };
 // Wording of the "done" form for each step
 const SUBMIT_TEXT = {
-  general: { title: 'Mark as completed', help: 'An admin or the Ops team will review this.', ask: 'How was it completed? *', ph: 'e.g. Conducted guidance meet on 20 Nov with 38 students. Covered MERN interview patterns. Shared recording in group.', btn: 'Submit for review' },
+  general: { title: 'Mark as completed', help: 'The task closes and reminders stop. Admins and the Ops team are told it is done.', ask: 'How was it completed? *', ph: 'e.g. Conducted guidance meet on 20 Nov with 38 students. Covered MERN interview patterns. Shared recording in group.', btn: 'Submit for review' },
   session: { title: 'Mark session done', help: 'Reminders stop, and the sheet\'s Training status is updated.', ask: 'How did it go? *', ph: 'e.g. Covered company profile, interview pattern and 2 mock rounds.', btn: 'Mark done' },
   assessment: { title: 'Mark the assignment done', help: 'Use this if not every student will submit (it closes by itself when everyone has). Reminders stop and the sheet is updated.', ask: 'Submission status *', ph: 'e.g. 48 of 50 submitted. 2 opted out (names in sheet).', btn: 'Mark done and stop reminders' },
 };
@@ -244,7 +244,7 @@ export default function TaskDetail() {
           <SubmissionTracker task={t} canEdit={t.perms.canEdit || t.assignees.some((a) => a.id === user.id)} onSaved={(m) => { setFlash(m); reload(); }} />
         </div>
       )}
-      {t.perms.canSubmit && <SubmitForm task={t} onDone={() => { setFlash(t.kind === 'general' ? 'Submitted for review.' : 'Marked done.'); reload(); }} />}
+      {t.perms.canSubmit && <SubmitForm task={t} onDone={() => { setFlash('Marked done.'); reload(); }} />}
       {t.perms.canSchedule && t.due_at && (
         <details className="card">
           <summary className="link">Couldn't take it, or need to change the time? Reschedule</summary>

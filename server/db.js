@@ -336,6 +336,29 @@ CREATE TABLE IF NOT EXISTS rejected_students (
 );
 CREATE INDEX IF NOT EXISTS idx_rejected_company ON rejected_students(company_id);
 
+-- External placements, from the "All Placed Students" CSV that Admin / Ops upload (each upload replaces the list).
+-- Contact details in that export are not stored.
+CREATE TABLE IF NOT EXISTS external_placements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  uid TEXT,
+  code TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL,
+  batch TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT '',
+  company TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  ctc TEXT NOT NULL DEFAULT '',
+  lpa REAL,
+  ptype TEXT NOT NULL DEFAULT '',
+  centre TEXT NOT NULL DEFAULT '',
+  placed_raw TEXT NOT NULL DEFAULT '',
+  month TEXT NOT NULL,
+  month_from TEXT,
+  added_at TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_external_month ON external_placements(month);
+
 -- Files attached to a task when it is created (e.g. the assessment question paper).
 CREATE TABLE IF NOT EXISTS task_files (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

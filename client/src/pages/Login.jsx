@@ -51,7 +51,7 @@ export default function Login({ onLogin }) {
           <h2>Every company, every round, <em>tracked to the finish.</em></h2>
           <p>One place for the PSM team and ASEs: company requirements, training sessions, interview rounds and results.</p>
           <ul className="login-points">
-            <li><Icon name="calendar" /> Interview alerts the day before and on the day</li>
+            <li><Icon name="award" /> Internal and external placements, month by month</li>
             <li><Icon name="layers" /> Round-wise results and analytics</li>
             <li><Icon name="history" /> Drill-downs from companies that hired before</li>
             <li><Icon name="sheet" /> Synced both ways with the Google Sheet</li>

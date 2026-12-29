@@ -80,7 +80,7 @@ export default function Settings() {
 
   const save = async (e) => {
     e.preventDefault();
-    const { resolved_tabs, email_enabled, service_account, sheet, calendar_status, history, service_account_email, question_bank, ai, ...body } = f;
+    const { resolved_tabs, service_account, sheet, calendar_status, history, service_account_email, question_bank, ai, ...body } = f;
     try { await api('/settings', { method: 'PUT', body }); setFlash('Settings saved'); s.reload(); } catch (err) { setFlash(err.message); }
   };
   const runNow = async () => {
@@ -133,7 +133,7 @@ export default function Settings() {
 
         <div className="card form">
           <Head icon="volume" title="Notification sound" />
-          <p className="muted small m0">Plays in the app when a reminder, interview alert or repeat-company alert arrives. Phones use their own sound for push notifications.</p>
+          <p className="muted small m0">Plays in the app when a reminder or repeat-company alert arrives. Phones use their own sound for push notifications.</p>
           <div className="sound-grid" role="radiogroup" aria-label="Notification sound">
             {Object.entries(SOUNDS).map(([key, snd]) => (
               <div key={key} role="radio" aria-checked={f.notify_sound === key} tabIndex={0} className={`sound ${f.notify_sound === key ? 'on' : ''}`}
@@ -145,54 +145,6 @@ export default function Settings() {
             ))}
           </div>
           <label className="check"><input type="checkbox" checked={f.notify_repeat === '1'} onChange={set('notify_repeat')} /> Repeat every 8 seconds until the popup is closed (off: play once)</label>
-        </div>
-
-        <div className="card form">
-          <Head icon="calendar" title="Interview alerts" />
-          <p className="muted small m0">When admin / Ops (or the ASE) set or move an interview, the company's ASE is told at once: in the app, as a phone notification, by email with a calendar invite, and on Slack / Google Chat. Then everyone gets their list the evening before and on the morning, and a reminder before each timed interview. Admins and Ops get the full list.</p>
-          <div className="grid3">
-            <label>Evening list (for tomorrow)<input type="time" value={f.interview_eve_time} onChange={set('interview_eve_time')} /></label>
-            <label>Morning list (for today)<input type="time" value={f.interview_day_time} onChange={set('interview_day_time')} /></label>
-            <label>Reminder before (minutes)<input type="number" min="0" max="600" step="15" value={f.interview_before_minutes} onChange={set('interview_before_minutes')} /><span className="muted small">0 = off</span></label>
-          </div>
-          <div className={`alert ${f.email_enabled ? 'success' : 'warn'} small`}>
-            <Icon name="mail" />
-            <span>{f.email_enabled
-              ? 'Email is on: ASEs get interview emails with a calendar invite ("Add to calendar" in Gmail).'
-              : <>Email is off, so the calendar-invite emails are not sent yet. Recommended: create a Gmail app password for a team mailbox and set <code>SMTP_HOST=smtp.gmail.com</code>, <code>SMTP_USER</code>, <code>SMTP_PASS</code> in <code>.env</code>, then restart.</>}</span>
-          </div>
-          <div className="divider" />
-          <div className="label"><span className="field-icon"><Icon name="message" size={15} /> Team channels</span></div>
-          <label>Slack incoming webhook URL<input type="url" value={f.slack_webhook} onChange={set('slack_webhook')} placeholder="https://hooks.slack.com/services/..." />
-            <span className="muted small">Slack: Apps, Incoming Webhooks, Add to channel, copy the URL.</span>
-          </label>
-          <label>Google Chat webhook URL<input type="url" value={f.gchat_webhook} onChange={set('gchat_webhook')} placeholder="https://chat.googleapis.com/v1/spaces/..." />
-            <span className="muted small">Google Chat: open the space, Apps and integrations, Webhooks, Add webhook, copy the URL.</span>
-          </label>
-          <ActionButton label="Send a test message" icon="send" run={async () => {
-            const r = await api('/companies/interviews/test-channels', { method: 'POST' });
-            return Object.entries(r).map(([k, v]) => `${k === 'googleChat' ? 'Google Chat' : 'Slack'}: ${v}`).join(', ');
-          }} />
-          <span className="muted small">Save settings first, then test.</span>
-          <div className="divider" />
-          <div className="label"><span className="field-icon"><Icon name="calendar" size={15} /> Google Calendar</span></div>
-          <label>Calendar ID<input value={f.calendar_id} onChange={set('calendar_id')} placeholder="xxxxxxxx@group.calendar.google.com" />
-            <span className="muted small">
-              Create a calendar (e.g. "PSM Interviews") in Google Calendar, open its settings, and under "Share with specific people" add
-              {f.service_account_email ? <> <code>{f.service_account_email}</code></> : ' the service account'} with "Make changes to events".
-              Copy the Calendar ID from "Integrate calendar". Then share the calendar with the ASE team so it shows in their phones.
-              Every interview becomes an event (1 hour from its time, or all-day without a time), updated when it changes.
-            </span>
-          </label>
-          <ActionButton label="Sync calendar now" icon="refresh" run={async () => { const r = await api('/companies/interviews/calendar-sync', { method: 'POST' }); return `${r.events} interview event(s), ${r.changed} changed`; }} />
-          {f.calendar_status && (
-            <span className={`small ${f.calendar_status.ok ? 'muted' : 'text-red'}`}>
-              Last calendar sync {fmtDateTime(f.calendar_status.at)}: {f.calendar_status.ok ? `${f.calendar_status.events} event(s)` : f.calendar_status.error}
-            </span>
-          )}
-          <div className="divider" />
-          <div className="label"><span className="field-icon"><Icon name="phone" size={15} /> WhatsApp</span></div>
-          <span className="muted small">The Interviews page has "Share today / tomorrow on WhatsApp" buttons that open WhatsApp with the list ready for the team group. Fully automatic WhatsApp messages need a WhatsApp Business API account (Meta); tell us if you get one.</span>
         </div>
 
         <div className="card form">
@@ -229,14 +181,6 @@ export default function Settings() {
               ))}
             </ul>
           )}
-        </div>
-
-        <div className="card form">
-          <Head icon="training" title="IRP students" />
-          <label>IRP sheet link
-            <input value={f.irp_sheet || ''} onChange={set('irp_sheet')} placeholder="https://docs.google.com/spreadsheets/d/..." />
-            <span className="muted small">Open the tab with the combined student list and copy its link. It needs the columns "ID - Student Name" and "Mentors Assigned"; mock interview levels are read too. Read every hour, never written to.</span>
-          </label>
         </div>
 
         <div className="card form">
@@ -285,10 +229,8 @@ export default function Settings() {
             <label>Timezone<input value={f.timezone} onChange={set('timezone')} /></label>
           </div>
           <span className="muted small">No reminders are sent during quiet hours; they are delivered together when quiet hours end.</span>
-          <label className="check"><input type="checkbox" checked={f.remind_reviewers === '1'} onChange={set('remind_reviewers')} /> Also remind admins / Ops about tasks waiting for review</label>
           <label className="check"><input type="checkbox" checked={f.auto_tasks === '1'} onChange={set('auto_tasks')} /> Auto-create tasks for new companies in the sheet</label>
           <label className="check"><input type="checkbox" checked={f.close_tasks_on_company_close === '1'} onChange={set('close_tasks_on_company_close')} /> Cancel pending tasks when a company is closed in the sheet</label>
-          <p className="muted small">Email notifications: {f.email_enabled ? 'enabled (SMTP configured)' : 'off. Set SMTP_* in .env to enable.'}</p>
           <button type="button" className="btn small ghost" onClick={runNow}><Icon name="send" size={15} /> Send due reminders now</button>
         </div>
         <div className="save-bar"><button className="btn primary block"><Icon name="check" size={16} /> Save settings</button></div>

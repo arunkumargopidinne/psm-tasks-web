@@ -70,7 +70,7 @@ export function NewTaskModal({ onClose, onCreated, companyId }) {
 }
 
 const FILTERS = [
-  ['active', 'Active'], ['open', 'Pending'], ['overdue', 'Overdue'], ['submitted', 'In review'], ['approved', 'Completed'], ['cancelled', 'Cancelled'], ['', 'All'],
+  ['active', 'Active'], ['open', 'Pending'], ['overdue', 'Overdue'], ['approved', 'Completed'], ['cancelled', 'Cancelled'], ['', 'All'],
 ];
 
 export default function Tasks() {
@@ -80,8 +80,8 @@ export default function Tasks() {
   const [sp, setSp] = useSearchParams();
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
-  const scope = sp.get('scope') || (mgr ? '' : 'mine');
-  const status = sp.get('status') ?? (scope === 'review' ? '' : 'active');
+  const scope = sp.get('scope') === 'mine' || !mgr ? 'mine' : ''; // old "review" links show all tasks
+  const status = sp.get('status') ?? 'active';
   const assignee = sp.get('assignee') || '';
   const users = useLoad(() => (mgr ? api('/users') : Promise.resolve([])), [mgr]);
 
@@ -105,23 +105,21 @@ export default function Tasks() {
       <div className="page-head">
         <div>
           <div className="eyebrow"><Icon name="tasks" size={13} /> Tasks</div>
-          <h1>{scope === 'review' ? 'Waiting for review' : scope === 'mine' ? 'My tasks' : 'All tasks'}</h1>
+          <h1>{scope === 'mine' ? 'My tasks' : 'All tasks'}</h1>
         </div>
         {mgr && <button className="btn primary" onClick={() => setCreating(true)}><Icon name="plus" size={16} /> New task</button>}
       </div>
 
       <div className="toolbar">
-        {mgr && scope !== 'review' && (
+        {mgr && (
           <div className="seg">
             <button className={scope === '' ? 'on' : ''} onClick={() => update('scope', null)}>Everyone</button>
             <button className={scope === 'mine' ? 'on' : ''} onClick={() => update('scope', 'mine')}>Mine</button>
           </div>
         )}
-        {scope !== 'review' && (
-          <div className="chips scroll">
-            {FILTERS.map(([v, l]) => <button key={l} className={`chip ${status === v ? 'on' : ''}`} onClick={() => update('status', v)}>{l}</button>)}
-          </div>
-        )}
+        <div className="chips scroll">
+          {FILTERS.map(([v, l]) => <button key={l} className={`chip ${status === v ? 'on' : ''}`} onClick={() => update('status', v)}>{l}</button>)}
+        </div>
         {mgr && scope !== 'mine' && (
           <select value={assignee} onChange={(e) => update('assignee', e.target.value || null)} className="compact">
             <option value="">Any owner</option>
@@ -134,7 +132,7 @@ export default function Tasks() {
 
       <ErrorBox error={list.error} />
       {list.loading && !list.data ? <Spinner /> : !rows.length ? (
-        <Empty>{scope === 'review' ? 'Nothing waiting for review.' : 'No tasks match.'}</Empty>
+        <Empty>No tasks match.</Empty>
       ) : (
         <div className="card flush">
           <ul className="task-list">

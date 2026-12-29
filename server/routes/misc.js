@@ -3,7 +3,7 @@ import { all, get, run, nowIso, getSettings, setSetting, DEFAULT_SETTINGS } from
 import { requireRole } from '../auth.js';
 import { isStaff } from '../taskService.js';
 import { syncFromSheet, resolveTabs } from '../sheets.js';
-import { vapidKeys, testPush, emailEnabled } from '../notify.js';
+import { vapidKeys, testPush } from '../notify.js';
 import { runReminders } from '../scheduler.js';
 import { queueStatus } from '../sheetWriter.js';
 import { serviceAccountEmail } from '../google.js';
@@ -135,7 +135,6 @@ r.get('/settings', (req, res) => {
     ...out,
     resolved_tabs: resolveTabs(s.sheet_tabs, s.timezone),
     reminder_options: s.reminder_options,
-    email_enabled: emailEnabled(),
     service_account: !!(process.env.GOOGLE_SERVICE_ACCOUNT_FILE || process.env.GOOGLE_SERVICE_ACCOUNT_JSON),
     sheet: queueStatus(),
     calendar_status: s._calendar_status ? JSON.parse(s._calendar_status) : null,

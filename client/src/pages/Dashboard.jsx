@@ -3,52 +3,8 @@ import { Link } from 'react-router-dom';
 import { api, fmtDate, timeAgo, isOverdue } from '../api.js';
 import { useAuth, useLoad, isStaff, Stat, Spinner, ErrorBox, Empty, StatusBadge, CompanyStatus, KIND, KindIcon, monthLabel, SheetQueueNote } from '../ui.jsx';
 import { Icon } from '../icons.jsx';
-import { IrpHomeCard } from '../irp.jsx';
 
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
-const dayParts = (iso) => { const d = new Date(`${iso}T00:00:00`); return { d: d.getDate(), m: d.toLocaleDateString('en-IN', { month: 'short' }), w: d.toLocaleDateString('en-IN', { weekday: 'long' }) }; };
-const waLink = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
-const time12 = (t) => (t ? `${Number(t.slice(0, 2)) % 12 || 12}:${t.slice(3)} ${Number(t.slice(0, 2)) < 12 ? 'AM' : 'PM'}` : '');
-
-/** Upcoming interviews (round dates and drives) for the next 7 days, with a WhatsApp share of today's / tomorrow's list. */
-export function InterviewsCard() {
-  const iv = useLoad(() => api('/companies/interviews?days=7'));
-  const d = iv.data;
-  return (
-    <div className="card">
-      <div className="card-head">
-        <h3><Icon name="calendar" /> Upcoming interviews</h3>
-        {d && (
-          <div className="row gap-s wrap">
-            {d.share.today && <a className="btn small ghost" href={waLink(d.share.today)} target="_blank" rel="noreferrer noopener"><Icon name="send" size={15} /> Share today</a>}
-            {d.share.tomorrow && <a className="btn small ghost" href={waLink(d.share.tomorrow)} target="_blank" rel="noreferrer noopener"><Icon name="send" size={15} /> Share tomorrow</a>}
-          </div>
-        )}
-      </div>
-      {!d ? (iv.error ? <ErrorBox error={iv.error} /> : <Spinner />) : !d.list.length ? (
-        <Empty>No interviews in the next 7 days. {d.canEdit ? <Link to="/interviews">Post an interview update</Link> : 'They show up here as soon as dates are set.'}</Empty>
-      ) : (
-        <ul className="iv-list">
-          {d.list.slice(0, 12).map((x, i) => {
-            const p = dayParts(x.date);
-            const tag = x.date === d.today ? 'today' : x.date === d.tomorrow ? 'tomorrow' : '';
-            return (
-              <li key={`${x.companyId}-${x.n}-${i}`}>
-                <span className={`iv-date ${tag}`}><b>{p.d}</b><span>{p.m}</span></span>
-                <div className="grow">
-                  <Link to={`/companies/${x.companyId}`}><b>{x.company}</b></Link>
-                  <div className="muted small">{x.time && <b className="text-gold">{time12(x.time)} · </b>}{x.round}{x.ase ? ` · ${x.ase}` : ''}{x.conductedBy ? ` · by ${x.conductedBy}` : ''}</div>
-                </div>
-                <span className={`badge ${tag === 'today' ? 'indigo' : tag === 'tomorrow' ? 'gold' : 'gray'} plain`}>{tag === 'today' ? 'Today' : tag === 'tomorrow' ? 'Tomorrow' : p.w}</span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <Link to="/interviews" className="link small mt-s">{d?.list.length > 12 ? `${d.list.length - 12} more this week. ` : ''}All interviews{d?.canEdit ? ' and updates' : ''}</Link>
-    </div>
-  );
-}
 
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
 function Bar({ value }) {
@@ -153,7 +109,7 @@ export default function Dashboard() {
       </div>
       {!mentor && <nav className="quick" aria-label="Quick actions">
         <Link to="/updates?add=1" className="primary"><Icon name="message" size={18} /> Add day update</Link>
-        <Link to={mgr ? '/interviews' : '/tasks?scope=mine'}><Icon name={mgr ? 'calendar' : 'tasks'} size={18} /> {mgr ? 'Interviews' : 'My tasks'}</Link>
+        <Link to={mgr ? '/tasks' : '/tasks?scope=mine'}><Icon name="tasks" size={18} /> {mgr ? 'Tasks' : 'My tasks'}</Link>
         <Link to="/companies"><Icon name="company" size={18} /> {mgr ? 'Companies' : 'My companies'}</Link>
         <Link to="/kpis"><Icon name="target" size={18} /> KPIs</Link>
       </nav>}
@@ -164,7 +120,6 @@ export default function Dashboard() {
             <>
               <h2 className="section-title">Team</h2>
               <div className="stats">
-                <Stat label="Awaiting your review" value={d.team.awaitingReview} tone="blue" to="/tasks?scope=review" />
                 <Stat label="Pending tasks" value={d.team.open} tone="amber" to="/tasks?status=open" />
                 <Stat label="Overdue" value={d.team.overdue} tone="red" to="/tasks?status=overdue" />
                 <Stat label="Completed this week" value={d.team.doneThisWeek} tone="green" to="/tasks?status=approved" />
@@ -180,7 +135,11 @@ export default function Dashboard() {
               )}
 
               <div className="split">
-                <InterviewsCard />
+                <div className="card">
+                  <div className="card-head"><h3><Icon name="award" /> Placements</h3></div>
+                  <p className="small muted m0">Students placed month by month: internal (tracker companies) and external (placed-students list), with overall totals.</p>
+                  <Link to="/placements" className="btn ghost mt"><Icon name="award" size={16} /> Open placements</Link>
+                </div>
                 <div className="card">
                   <div className="card-head"><h3><Icon name="chart" /> Analysis</h3></div>
                   <p className="small muted m0">Round-wise funnel (appeared, cleared, rejected), company results and training given by each ASE, month by month.</p>
@@ -194,7 +153,7 @@ export default function Dashboard() {
                 <div className="card-head"><h3><Icon name="users" /> Tasks by owner</h3></div>
                 <div className="table-wrap">
                   <table className="table">
-                    <thead><tr><th>Owner</th><th>Active companies</th><th>Pending</th><th>Overdue</th><th>In review</th><th>Completed</th></tr></thead>
+                    <thead><tr><th>Owner</th><th>Active companies</th><th>Pending</th><th>Overdue</th><th>Completed</th></tr></thead>
                     <tbody>
                       {d.byOwner.map((o) => (
                         <tr key={o.id}>
@@ -202,11 +161,10 @@ export default function Dashboard() {
                           <td>{o.companies}</td>
                           <td>{o.open ? <span className="badge amber">{o.open}</span> : 0}</td>
                           <td>{o.overdue ? <span className="badge red">{o.overdue}</span> : 0}</td>
-                          <td>{o.submitted}</td>
                           <td>{o.approved}</td>
                         </tr>
                       ))}
-                      {!d.byOwner.length && <tr><td colSpan="6" className="muted">No owners yet. Add employees with their sheet name in Team.</td></tr>}
+                      {!d.byOwner.length && <tr><td colSpan="5" className="muted">No owners yet. Add employees with their sheet name in Team.</td></tr>}
                     </tbody>
                   </table>
                 </div>
@@ -214,16 +172,14 @@ export default function Dashboard() {
             </>
           )}
 
-          <IrpHomeCard staff={mgr} />
 
-          {!mgr && !mentor && <><InterviewsCard /><Kpis /></>}
+          {!mgr && !mentor && <Kpis />}
 
           {(!mgr || d.my.companies > 0 || d.my.open > 0 || d.my.submitted > 0) && <>
           <h2 className="section-title">My work</h2>
           <div className="stats">
             <Stat label="My pending tasks" value={d.my.open} tone="amber" to="/tasks?scope=mine&status=open" />
             <Stat label="Overdue" value={d.my.overdue} tone="red" to="/tasks?scope=mine&status=overdue" />
-            <Stat label="Sent for review" value={d.my.submitted} tone="blue" to="/tasks?scope=mine&status=submitted" />
             <Stat label="My companies" value={d.my.companies} to="/companies" />
           </div>
           </>}

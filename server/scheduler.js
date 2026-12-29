@@ -4,10 +4,8 @@ import { notify } from './notify.js';
 import { syncFromSheet } from './sheets.js';
 import { reminderLine } from './pipeline.js';
 import { flushSheetQueue, canWriteSheet } from './sheetWriter.js';
-import { runInterviewAlerts } from './interviews.js';
 import { runAssignmentChecks } from './assignments.js';
 import { refreshQuestionBankIfDue } from './questionBank.js';
-import { refreshIrpIfDue } from './irp.js';
 import { runDayUpdateReminders, flushDayUpdates } from './dayUpdates.js';
 
 export function inQuietHours(s = getSettings()) {
@@ -82,11 +80,6 @@ export async function tick() {
       console.error('[reminders]', e);
     }
     try {
-      await runInterviewAlerts();
-    } catch (e) {
-      console.error('[interviews]', e.message);
-    }
-    try {
       await runAssignmentChecks();
     } catch (e) {
       console.error('[assignments]', e.message);
@@ -98,8 +91,7 @@ export async function tick() {
       console.error('[day-updates]', e.message);
     }
     // question bank: read once a day (large sheet), at the same time as the rest so reminders are not held up
-    const reads = [refreshQuestionBankIfDue().then((r) => r && console.log(`[question-bank] ${r.ok ? `${r.questions} questions` : r.error}`)).catch((e) => console.error('[question-bank]', e.message)),
-    refreshIrpIfDue().then((r) => r && console.log(`[irp] ${r.ok ? `${r.students} students` : r.error}`)).catch((e) => console.error('[irp]', e.message))];
+    const reads = [refreshQuestionBankIfDue().then((r) => r && console.log(`[question-bank] ${r.ok ? `${r.questions} questions` : r.error}`)).catch((e) => console.error('[question-bank]', e.message))];
     try {
       const s = getSettings();
       const every = Math.max(1, Number(s.sync_interval_minutes) || 15) * 60_000;

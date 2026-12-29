@@ -24,10 +24,10 @@ Import the repository. `vercel.json` has the build settings. Environment variabl
 |---|---|
 | `DATA_SHEET_ID` | From step 1 |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | The whole content of `service-account.json` |
-| `SPREADSHEET_ID`, `SHEET_TABS`, `IRP_SHEET`, `QUESTIONS_SHEET` | As in the PC's `.env` |
+| `SPREADSHEET_ID`, `SHEET_TABS`, `QUESTIONS_SHEET` | As in the PC's `.env` |
 | `APP_URL` | The Vercel address, e.g. `https://psm-tasks-web.vercel.app` |
 | `CRON_SECRET` | A long random text |
-| `SMTP_*`, `EMAIL_SKIP`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `NOTION_*` | As in the PC's `.env`, if used |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`, `NOTION_*` | As in the PC's `.env`, if used |
 
 Do not set `PORT`, `DATA_DIR` or `GOOGLE_SERVICE_ACCOUNT_FILE`.
 

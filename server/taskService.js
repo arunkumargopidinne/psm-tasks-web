@@ -39,7 +39,8 @@ export function createTask({ title, description = '', companyId = null, assignee
 }
 
 /** Workflow steps finish without a review; general tasks go to review. */
-export const selfClosing = (task) => task.kind && task.kind !== 'general';
+// Every task closes when its owner marks it done (there is no review step).
+export const selfClosing = () => true;
 
 /**
  * Session reminders follow the scheduled time: 1 h before it starts, 2 h after it was due

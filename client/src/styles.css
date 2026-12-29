@@ -574,3 +574,21 @@ button.bottom-link { border: 0; background: none; font-family: inherit; cursor: 
   .irp-table td.irp-name { display: block; text-align: left; padding-bottom: 6px; }
   .irp-table td[data-label]::before { content: attr(data-label); color: var(--muted); font-size: .8rem; text-align: left; flex: none; }
 }
+
+/* ---------- Placements ---------- */
+.card.flush > .card-head.pad { padding: 14px 16px 0; }
+.card.flush > .toolbar.pad-x { padding: 0 16px 12px; }
+.row.center { justify-content: center; }
+.row.center.pad { padding: 10px 16px 14px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.key.s1, .split-bar .s1 { background: var(--series-1); }
+.key.s2, .split-bar .s2 { background: var(--series-2); }
+.legend > span { display: inline-flex; align-items: center; }
+.bar-col { width: 28%; min-width: 120px; }
+.split-bar { display: flex; gap: 2px; height: 10px; }
+.split-bar span { display: block; height: 100%; min-width: 3px; }
+.split-bar span:first-child { border-radius: 4px 0 0 4px; }
+.split-bar span:last-child { border-radius: 0 4px 4px 0; }
+.split-bar span:only-child { border-radius: 4px; }
+.table tfoot td { border-top: 2px solid var(--line); }

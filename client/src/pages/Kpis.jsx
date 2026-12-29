@@ -6,6 +6,11 @@ import { Icon } from '../icons.jsx';
 
 const curMonth = () => new Date().toISOString().slice(0, 7);
 const shortMonth = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+// external achieved: the uploaded list when there is one, else the number typed in the projection
+const extCell = (m) => {
+  const act = m.external ?? m.projection?.externalActual, proj = m.projection?.external;
+  return act != null || proj != null ? `${act ?? '-'} / ${proj ?? '-'}` : '-';
+};
 const fmtPct = (v) => (v == null ? '-' : `${v}%`);
 
 // rows of the KPI table: label, description, value, detail
@@ -34,7 +39,7 @@ function ProjectionModal({ month, value, onClose, onSaved }) {
           <label>Projection, external<input type="number" min="0" value={f.external} onChange={set('external')} /></label>
           <label>Actual, external<input type="number" min="0" value={f.externalActual} onChange={set('externalActual')} /></label>
         </div>
-        <p className="muted small m0">Internal actual placements come from the companies (No of Students Placed). External placements are entered here.</p>
+        <p className="muted small m0">Internal actual placements come from the companies (No of Students Placed). External actuals come from the placed-students list uploaded on the Placements page; the number here is used only for months without it.</p>
         <div className="row end gap-s"><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary">Save</button></div>
       </form>
     </Modal>
@@ -113,7 +118,7 @@ export default function Kpis() {
                       {d.perMonth.map((m) => [
                         <td key={`${m.month}a`} className="num"><b>{val(m)}</b>{det?.(m) && <div className="tiny muted">{det(m)}</div>}</td>,
                         <td key={`${m.month}i`} className="num muted">{i === 0 ? m.projection?.internal ?? '-' : ''}</td>,
-                        <td key={`${m.month}e`} className="num muted">{i === 0 ? (m.projection?.externalActual != null || m.projection?.external != null ? `${m.projection?.externalActual ?? '-'} / ${m.projection?.external ?? '-'}` : '-') : ''}</td>,
+                        <td key={`${m.month}e`} className="num muted">{i === 0 ? extCell(m) : ''}</td>,
                       ])}
                       {d.perMonth.length > 1 && <td className="num"><b>{val(d.total)}</b>{det?.(d.total) && <div className="tiny muted">{det(d.total)}</div>}</td>}
                     </tr>
@@ -121,7 +126,7 @@ export default function Kpis() {
                 </tbody>
               </table>
             </div>
-            <p className="muted tiny" style={{ padding: '0 14px 12px' }}>Ext. = external placements achieved / projected. Proj. int. = internal projection.</p>
+            <p className="muted tiny" style={{ padding: '0 14px 12px' }}>Ext. = external placements achieved / projected{d.externalUploaded ? ' (achieved from the uploaded placed-students list, see Placements)' : ''}. Proj. int. = internal projection.</p>
           </div>
 
           <div className="card">

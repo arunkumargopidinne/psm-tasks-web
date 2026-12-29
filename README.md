@@ -25,8 +25,8 @@ Everything happens on the **company**. Each step is a task in the owner's **My t
 7d. **Closing a company.** *Hired & Closed* and *Rejected & Closed* ask for the **confirmation date** (sheet column `Confirmation Date`).
 7e. **Months follow the sheet tab**: a company in the November tab counts in November (the requirement date only picks the year).
 7f. **KPIs** page, month-wise (range From / To, filter by status): KPI 1 placements (counted in the month of the confirmation date) and positions with process conducted (openings of companies Hired & Closed or Rejected & Closed), KPI 2 % positions closed (placements / openings of those same closed companies), KPI 3 % hired companies, KPI 4 profiles to hired % (needs **Profiles shared** on each company), admin-entered projections (internal / external), counts by status, and a round-wise table per company (cleared / rejected for Resume, Assessment, Assignment, GD, TR1, TR2, Manager, HR). ASEs see their own companies, or the team's totals. **Analytics** shows the monthly summary tables: companies and openings for Hired/Rejected and Closed vs the rest (exclusively for INT OFF, relevant / irrelevant positions, set on each company page) and companies / openings by status with students placed.
-7g. **IRP students.** The combined list of the IRP sheet (*Settings → IRP students*) is read every hour: student, mentor, batch and mock interview levels. Each student is linked to the ASE / mentor named in "Mentors Assigned" (close spellings match; admins and Ops can pick the person for an unknown name). ASEs and mentors see their own students, admins and Ops everyone. Per student: **checklist** (resume, projects by type, GitHub, LinkedIn: status, remarks, link), **companies applied** (from the company list or typed in) with status, round, concepts and remarks, **ready for** each stack next to the mock level, **lacking in**, remarks and a history of updates. **Daily follow-up:** every contact is logged (*Log interaction*: call, meet, in person, message, with remarks) with the server's date and time; students are followed up until they are marked **Placed** (company, date). The *Daily follow-up* view shows, for any day, how many students each ASE / mentor interacted with, at what time, and who was not contacted. Students can be marked **Inactive** in classes with a reason, and **Actively applying** / **Not applying** to companies (from the list or the student page). The batch dropdown (morning / afternoon, from the *IRP SLOT* column) filters the list, the daily follow-up and all the counts. The **Analytics** view counts ready students per stack, rejections by round and concept, the checklist, and progress per ASE / mentor. The company page lists the IRP students who applied there; its ASE can add and update them. This tracking is kept in the app, the IRP sheet is never changed.
-8. **Interviews.** Admins and **Ops** post every interview update from the company side on the **Interviews** page (company, round, date, time); ASEs can too, from their company page. On save the company's ASE is alerted **right away**: in the app, by push, by **email with a calendar invite** ("Add to calendar"), and on **Slack / Google Chat**. Then: their list **the evening before** (18:00) and **on the morning** (08:30), and a reminder **60 min before** a timed interview. Interviews also go to a shared **Google Calendar**, and today's / tomorrow's list can be shared to **WhatsApp**.
+7g. **Placements.** Admin / Ops upload the "All Placed Students" CSV export on the **Placements** page (each upload replaces the list; only ID, name, batch, company, role, CTC, source and dates are kept, never phone numbers or addresses). The page shows placements month by month: internal (KPI 1, from the tracker companies) and external (by source: off campus, college placement, opportunity shared by NxtWave), overall totals and the student list. The KPIs page takes its external actuals from this list.
+8. **Interview rounds.** Round names, dates and times are kept on each company (*Update rounds*) and used by the day updates. (The Interviews page and interview alerts were removed in Dec 2026.)
 9. **Analytics.** Round-wise funnel (appeared / cleared / rejected), company outcomes and **training given** per ASE (sessions, students attended, hours, from the "mark session done" form), filtered by month and ASE.
 10. **KPIs** (Home), per month, by requirement date: companies, **positions closed** (Hired & Closed), **openings closed** (placed / openings) and **% of monthly target**. Set each ASE's target in **Team → Edit**.
 
@@ -38,18 +38,18 @@ Normal tasks still work as before. Admins / Ops create them (or they come from *
 - **App → sheet:** status, numbers (openings / applied / placed), Training status, Assessment, Drill-downs / RSA and owner (ASE) changes are written to the company's row. New companies are added to the tab of their **requirement month** (e.g. `December`); the tab is created, with the same header row, if it does not exist. A column that is missing is added at the end.
 - Writing needs a **service account with Editor access** (see below). Until that is set up, changes are kept in the app (a yellow note shows how many are waiting). They are written as soon as access works, and a sync never overwrites them in the meantime.
 
-Notifications go **in-app** (bell + popup with a sound the admin chooses in *Settings → Notification sound*), as **push** (phone/desktop), and by **email** if SMTP is configured. Reminders are held during quiet hours (default 21:00–08:00 IST).
+Notifications go **in-app** (bell + popup with a sound the admin chooses in *Settings → Notification sound*) and as **push** (phone/desktop). No emails are sent. Reminders are held during quiet hours (default 21:00–08:00 IST). Marking a task done closes it straight away (there is no review step); admins and Ops are told.
 
 ### Roles
 
 | Role | Can do |
 |---|---|
 | **Admin** | Everything: settings, sheet config, task templates, the team (users), every company |
-| **Ops team** | Every company: interview updates, assignments and submission counts, rounds, status, import and assign companies, create and review tasks. No settings or user changes |
-| **ASE** (employee) | Only their companies: schedule sessions, add assignments, update status, numbers, rounds, interviews and remarks |
-| **Mentor** | Their IRP students and the tasks assigned to them. KPIs are still to be defined |
+| **Ops team** | Every company: assignments and submission counts, rounds, status, import and assign companies, create tasks, upload the placed-students list. No settings or user changes |
+| **ASE** (employee) | Only their companies: schedule sessions, add assignments, update status, numbers, rounds and remarks. Can see Placements |
+| **Mentor** | The tasks assigned to them |
 
-Each ASE has a sheet name and a **monthly target** (Team → Edit). Admins and Ops hear about ASE updates (sessions, RSA, interviews they set). (Until Dec 2026 there were Manager, Mentor and TAC roles; the manager account became the Ops account. Mentor is back as a role of its own.)
+Each ASE has a sheet name and a **monthly target** (Team → Edit). Admins and Ops hear about ASE updates (sessions, RSA, rounds). (Until Dec 2026 there were Manager, Mentor and TAC roles; the manager account became the Ops account. Mentor is back as a role of its own.)
 
 ## Quick start (local)
 
@@ -91,16 +91,6 @@ Set in `.env` (never commit it):
 
 *Settings → Question bank* shows which providers are configured and which keys were rejected.
 
-## Interview alerts: channels
-
-Recommended set-up: **email with calendar invites** (each ASE gets the interview straight into their own Google Calendar, free) plus **one Slack or Google Chat channel** for the team. Email needs SMTP in `.env`, e.g. a team Gmail with an app password: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER=...`, `SMTP_PASS=<app password>`.
-
-*Settings → Interview alerts*:
-- **Slack:** create an *Incoming Webhook* for the channel and paste its URL.
-- **Google Chat** (for Google Meet / Workspace teams): in the space, *Apps & integrations → Webhooks*, paste the URL.
-- **Google Calendar:** create a calendar, share it with the service-account email ("Make changes to events"), paste its Calendar ID. Each interview becomes an event (1 hour from its time, or all-day); share the calendar with the ASEs.
-- **WhatsApp:** the Interviews and Home pages have **Share today / Share tomorrow**, which opens WhatsApp with the list ready for the team group. Automatic WhatsApp sending needs the Meta WhatsApp Business API (paid, needs a verified business number).
-
 ## Deploying
 
 Any host that runs Node 22+ or Docker works (Render, Railway, Fly.io, a VPS). Mount a **persistent disk** for `DATA_DIR`, which holds the database and uploaded files.
@@ -124,7 +114,7 @@ Monthly tabs: set **Settings → Tabs to read** to `{month}, {prevMonth}` so the
 ```
 server/
   pipeline.js      Company workflow: statuses, assign, sessions, assessments, remarks, rounds, repeat companies
-  interviews.js    Interview alerts (on change, evening / morning, before), email invites (.ics), Slack + Google Chat, Calendar
+  placements.js    External placements: reads the "All Placed Students" CSV, month of each placement, monthly counts
   assignments.js   Assignment submissions: target, counts, responses-sheet counting, deadline summary
   questionsDoc.js  "Download questions" Word document
   questionBank.js  Question bank: reads the per-question drill-down sheet, matches companies, summaries

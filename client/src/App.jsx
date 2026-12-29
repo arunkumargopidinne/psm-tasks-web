@@ -17,11 +17,9 @@ const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Notifications = lazy(() => import('./pages/Notifications.jsx'));
 const Account = lazy(() => import('./pages/Account.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
-const Interviews = lazy(() => import('./pages/Interviews.jsx'));
 const Updates = lazy(() => import('./pages/Updates.jsx'));
 const Kpis = lazy(() => import('./pages/Kpis.jsx'));
-const Irp = lazy(() => import('./pages/Irp.jsx'));
-const IrpStudent = lazy(() => import('./pages/IrpStudent.jsx'));
+const Placements = lazy(() => import('./pages/Placements.jsx'));
 // after the first screen is shown, fetch the most used pages quietly so they open instantly
 const prefetch = () => { import('./pages/Companies.jsx'); import('./pages/CompanyDetail.jsx'); import('./pages/Tasks.jsx'); import('./pages/Updates.jsx'); };
 
@@ -32,14 +30,11 @@ function navFor(user) {
     { to: '/', label: 'Home', icon: 'home', end: true },
     { to: '/tasks', label: 'Tasks', icon: 'tasks' },
   ];
-  const irp = { to: '/irp', label: 'IRP students', icon: 'training' };
-  if (user.role === 'mentor') return [...items, irp]; // their own pages come with the mentor tasks and KPIs
-  if (isStaff(user)) items.push({ to: '/tasks?scope=review', label: 'Review', icon: 'review', match: 'review' });
+  if (user.role === 'mentor') return items;
   items.push({ to: '/companies', label: 'Companies', icon: 'company' });
-  items.push(irp);
-  items.push({ to: '/interviews', label: 'Interviews', icon: 'calendar' });
   items.push({ to: '/updates', label: 'Day updates', icon: 'message' });
   items.push({ to: '/kpis', label: 'KPIs', icon: 'target' });
+  items.push({ to: '/placements', label: 'Placements', icon: 'award' });
   items.push({ to: '/analytics', label: 'Analytics', icon: 'chart' });
   if (user.role === 'admin') items.push({ to: '/users', label: 'Team', icon: 'users' });
   if (user.role === 'admin') items.push({ to: '/settings', label: 'Settings', icon: 'settings' });
@@ -162,7 +157,7 @@ function PushBanner() {
       {show === 'ios' ? (
         <span><Icon name="phone" /> To get reminders on iPhone, tap <b>Share</b>, then <b>Add to Home Screen</b>, and open PSM Tasks from your home screen.</span>
       ) : (
-        <span><Icon name="bell" /> Turn on notifications so you never miss a reminder or an interview. {err && <b className="text-red"> {err}</b>}</span>
+        <span><Icon name="bell" /> Turn on notifications so you never miss a reminder. {err && <b className="text-red"> {err}</b>}</span>
       )}
       <div className="row gap-s">
         {show === 'push' && (
@@ -286,17 +281,15 @@ function Shell({ user, children }) {
 
   const items = navFor(user);
   // phones: 4 main pages in the bottom bar, the rest under "More"
-  const mainPaths = user.role === 'mentor' ? ['/', '/tasks', '/irp'] : isStaff(user) ? ['/', '/companies', '/interviews', '/updates'] : ['/', '/tasks', '/companies', '/updates'];
+  const mainPaths = user.role === 'mentor' ? ['/', '/tasks'] : ['/', '/tasks', '/companies', '/updates'];
   const primary = mainPaths.map((p) => items.find((it) => it.to === p)).filter(Boolean);
   const rest = items.filter((it) => !mainPaths.includes(it.to));
   const [moreOpen, setMoreOpen] = useState(false);
   useEffect(() => setMoreOpen(false), [loc.pathname, loc.search]);
   const moreActive = !primary.some((it) => (it.end ? loc.pathname === it.to : loc.pathname.startsWith(it.to)));
   useEffect(() => { const t = setTimeout(prefetch, 2500); return () => clearTimeout(t); }, []);
-  const isReview = new URLSearchParams(loc.search).get('scope') === 'review';
-  const active = (it) => (it.match === 'review' ? isReview : it.to === '/tasks' ? loc.pathname.startsWith('/tasks') && !isReview : undefined);
   const link = (it, cls) => (
-    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => `${cls} ${(active(it) ?? isActive) ? 'active' : ''}`}>
+    <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => `${cls} ${isActive ? 'active' : ''}`}>
       <Icon name={it.icon} size={cls === 'bottom-link' ? 20 : 18} /> <span>{it.label}</span>
     </NavLink>
   );
@@ -380,11 +373,9 @@ export default function App() {
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/account" element={<Account />} />
           <Route path="/analytics" element={<Analytics />} />
-          <Route path="/interviews" element={<Interviews />} />
           <Route path="/updates" element={<Updates />} />
           <Route path="/kpis" element={<Kpis />} />
-          <Route path="/irp" element={<Irp />} />
-          <Route path="/irp/:id" element={<IrpStudent />} />
+          <Route path="/placements" element={<Placements />} />
           {user.role === 'admin' && <Route path="/users" element={<Users />} />}
           {user.role === 'admin' && <Route path="/settings" element={<Settings />} />}
           <Route path="*" element={<Navigate to="/" replace />} />

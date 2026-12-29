@@ -1,6 +1,5 @@
 // Rejected students of a closed company (Hired & Closed / Rejected & Closed): who was rejected, and the guidance each got.
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api, fmtDate } from './api.js';
 import { useLoad, Spinner, ErrorBox, Empty, Modal } from './ui.jsx';
 import { Icon } from './icons.jsx';
@@ -44,8 +43,8 @@ export function RejectedStudents({ company, onFlash }) {
                 <li key={s.id}>
                   <div className="row between gap-s wrap">
                     <span>
-                      {s.irp_student_id ? <Link to={`/irp/${s.irp_student_id}`}><b>{s.name}</b></Link> : <b>{s.name}</b>}
-                      <span className="tiny muted"> {[s.code, s.round && `rejected in ${s.round}`, s.irp_student_id && 'IRP'].filter(Boolean).join(' · ')}</span>
+                      <b>{s.name}</b>
+                      <span className="tiny muted"> {[s.code, s.round && `rejected in ${s.round}`].filter(Boolean).join(' · ')}</span>
                     </span>
                     <span className="row gap-s">
                       <Badge value={s.status} />
