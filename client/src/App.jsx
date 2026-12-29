@@ -20,6 +20,7 @@ const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const Updates = lazy(() => import('./pages/Updates.jsx'));
 const Kpis = lazy(() => import('./pages/Kpis.jsx'));
 const Placements = lazy(() => import('./pages/Placements.jsx'));
+const AskPsm = lazy(() => import('./AskPsm.jsx'));
 // after the first screen is shown, fetch the most used pages quietly so they open instantly
 const prefetch = () => { import('./pages/Companies.jsx'); import('./pages/CompanyDetail.jsx'); import('./pages/Tasks.jsx'); import('./pages/Updates.jsx'); };
 
@@ -321,6 +322,7 @@ function Shell({ user, children }) {
         <PushBanner />
         <main className="content"><PageBoundary key={loc.pathname}><Suspense fallback={<PageSkeleton />}><div className="page-in">{children}</div></Suspense></PageBoundary></main>
       </div>
+      {isStaff(user) && <Suspense fallback={null}><AskPsm /></Suspense>}
       <nav className="bottom-nav">
         {primary.map((it) => link(it, 'bottom-link'))}
         <button type="button" className={`bottom-link ${moreOpen || moreActive ? 'active' : ''}`} onClick={() => setMoreOpen(true)}>

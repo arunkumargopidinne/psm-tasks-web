@@ -10,11 +10,12 @@ import { queueAppend, queueStatus, writeCompanyNow, sheetTabTitles } from '../sh
 import * as P from '../pipeline.js';
 import { isSheetLink, recount } from '../assignments.js';
 import { addDayUpdate, flushDayUpdates, roundChangesText, listDayUpdates } from '../dayUpdates.js';
-import { kpiReport } from '../kpis.js';
+import { kpiReport, relevanceOf } from '../kpis.js';
 import { questionsDoc } from '../questionsDoc.js';
 import { bankQuestions } from '../questionBank.js';
 import { startRefDoc, latestJob, jobOf, announceRefDoc, techName, isTech } from '../refdoc.js';
 import { upload, savedFiles } from './tasks.js';
+import { removeFile, sendStored } from '../files.js';
 
 const r = Router();
 const fileUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
@@ -377,7 +378,7 @@ r.get('/:id', (req, res) => {
     cameIn: JSON.parse(c.moved_from || '[]')[0]?.slice(0, 7) || null, // month of the requirement, when it moved to its confirmation month
     std_status: P.canonicalStatus(c.status),
     numbers: Object.fromEntries(Object.entries(NUMBER_COLS).map(([k, col]) => [k, data[col] || ''])),
-    remarks: { ref: data[s.col_ref_doc] || '', drill: data[s.col_drilldown] || '', rsa: data[s.col_rsa] || '' },
+    remarks: { ref: data[s.col_ref_doc] || '', drill: data[s.col_drilldown] || '', rsa: data[s.col_rsa] || '', doc: data[s.col_rsa_doc || 'RSA Document'] || '' },
     rsaNeeded: P.RSA_STATUSES.includes(P.canonicalStatus(c.status)) && !String(data[s.col_rsa] || '').trim(),
     rounds: P.roundsOf(data),
     roundOptions: { names: P.ROUND_NAMES, statuses: P.ROUND_STATUSES, max: P.ROUND_COUNT },
@@ -386,7 +387,8 @@ r.get('/:id', (req, res) => {
     confirmedOn: (() => { const d = P.parseSheetDate(data[s.col_confirm_date]); return d ? `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}` : ''; })(),
     dayUpdates: listDayUpdates({ companyId: c.id, limit: 30 }),
     rejectedCount: get('SELECT COUNT(*) AS n FROM rejected_students WHERE company_id = ?', c.id).n,
-    relevance: /^irrel/i.test(data[s.col_relevance] || '') ? 'Irrelevant' : /^rel/i.test(data[s.col_relevance] || '') ? 'Relevant' : '',
+    rsaDoc: rsaDocOf(c.id),
+    relevance: relevanceOf(data, s),
     exclusive: /^(y|yes|true)/i.test(data[s.col_exclusive] || '') ? 'Yes' : /^(n|no|false)/i.test(data[s.col_exclusive] || '') ? 'No' : '',
     cols: { confirm: s.col_confirm_date, profiles: s.col_profiles, rsa: s.col_rsa, ref: s.col_ref_doc, drill: s.col_drilldown, assessment: s.col_assessment, training: s.col_training, reqDate: s.col_req_date },
     perms: { canEdit, canAssign: isStaff(req.user) },
@@ -413,7 +415,8 @@ r.patch('/:id', async (req, res) => {
   let statusResult = null, rsaClosed = [], moved = null;
   const remarks = { ...(b.remarks || {}) };
   if (b.rsa !== undefined) remarks.rsa = b.rsa; // older clients
-  for (const k of ['ref', 'drill', 'rsa']) if (remarks[k] !== undefined) remarks[k] = String(remarks[k] ?? '').trim();
+  for (const k of ['ref', 'drill', 'rsa', 'doc']) if (remarks[k] !== undefined) remarks[k] = String(remarks[k] ?? '').trim();
+  if (remarks.doc && !/^https?:\/\//i.test(remarks.doc)) return res.status(400).json({ error: 'RSA document must be a link starting with https://' });
   tx(() => {
     if (b.status !== undefined && b.status !== c.status) statusResult = P.setCompanyStatus(c.id, b.status, req.user.id);
     for (const [k, col] of Object.entries(NUMBER_COLS)) {
@@ -423,6 +426,8 @@ r.patch('/:id', async (req, res) => {
       P.setCompanyField(c.id, col, v);
     }
     if (Object.keys(remarks).length) rsaClosed = P.saveRemarks(c.id, remarks, req.user.id);
+    // a pasted link (or an empty field) in place of an uploaded RSA file: the file is no longer needed
+    if (remarks.doc !== undefined && !isRsaFileLink(c.id, remarks.doc)) dropRsaFile(c.id);
     if (Array.isArray(b.rounds)) P.saveRounds(c.id, b.rounds);
     if (b.confirmedOn) P.setCompanyField(c.id, getSettings().col_confirm_date, toSheetDate(b.confirmedOn));
     if (b.relevance !== undefined) P.setCompanyField(c.id, getSettings().col_relevance, b.relevance);
@@ -562,6 +567,65 @@ r.post('/:id/day-updates', async (req, res) => {
   try { sheet = (await flushDayUpdates()) >= 0 && get('SELECT sheet_written FROM day_updates WHERE id = ?', row.id)?.sheet_written ? 'saved' : 'off'; }
   catch (e) { sheet = 'failed'; console.warn('[day-updates]', e.message); }
   res.status(201).json({ ok: true, update: row, sheet });
+});
+
+// ================= RSA document: one file per company, a new upload replaces it =================
+const RSA_TYPES = /\.(pdf|docx?|xlsx?|pptx?|txt|png|jpe?g)$/i;
+function rsaDocOf(companyId) {
+  const f = get(`SELECT f.id, f.original_name, f.mime, f.size, f.created_at, u.name AS uploaded_by_name FROM company_files f
+    LEFT JOIN users u ON u.id = f.uploaded_by WHERE f.company_id = ? AND f.kind = 'rsa'`, companyId);
+  return f ? { ...f, url: `/api/companies/${companyId}/rsa-doc` } : null;
+}
+/** The link written to the sheet for an uploaded RSA file (opens the file in the app, after signing in). */
+const rsaFileLink = (req, companyId) => `${(process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/api/companies/${companyId}/rsa-doc`;
+const isRsaFileLink = (companyId, link) => !!link && link.endsWith(`/api/companies/${companyId}/rsa-doc`);
+function dropRsaFile(companyId) {
+  const f = get("SELECT stored_name FROM company_files WHERE company_id = ? AND kind = 'rsa'", companyId);
+  if (f) { run("DELETE FROM company_files WHERE company_id = ? AND kind = 'rsa'", companyId); removeFile(f.stored_name); }
+}
+
+r.post('/:id/rsa-doc', upload.array('file', 1), async (req, res) => {
+  const files = savedFiles(req);
+  const c = loadCompany(req, res);
+  if (!c) return files.cleanup();
+  if (!canEditCompany(req.user, c.id)) { files.cleanup(); return res.status(403).json({ error: 'Only the ASE, an admin or the Ops team can change the RSA document' }); }
+  const f = files.list[0];
+  if (!f) return res.status(400).json({ error: 'Choose the file' });
+  if (!RSA_TYPES.test(f.original_name)) { files.cleanup(); return res.status(400).json({ error: 'Use a PDF, Word, Excel, PowerPoint, text or image file' }); }
+  const old = get("SELECT stored_name FROM company_files WHERE company_id = ? AND kind = 'rsa'", c.id);
+  run(`INSERT INTO company_files(company_id, kind, original_name, stored_name, mime, size, uploaded_by, created_at) VALUES (?, 'rsa', ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(company_id, kind) DO UPDATE SET original_name = excluded.original_name, stored_name = excluded.stored_name, mime = excluded.mime,
+      size = excluded.size, uploaded_by = excluded.uploaded_by, created_at = excluded.created_at`,
+    c.id, f.original_name, f.stored_name, f.mime, f.size, req.user.id, nowIso());
+  if (old) removeFile(old.stored_name);
+  const link = rsaFileLink(req, c.id);
+  P.saveRemarks(c.id, { doc: link }, req.user.id); // its link goes in the sheet's RSA Document column
+  res.json({ ok: true, rsaDoc: rsaDocOf(c.id), link, replaced: !!old });
+  const owners = companyOwnerIds(c.id), others = [...new Set([...owners, ...reviewersOf(owners)])];
+  notifyOthers(others, req.user, { type: 'approved', title: `RSA document ${old ? 'updated' : 'added'}: ${c.name}`, body: `${req.user.name}: ${f.original_name}`, url: `/companies/${c.id}` }).catch(() => {});
+});
+
+r.get('/:id/rsa-doc', (req, res) => {
+  const c = loadCompany(req, res);
+  if (!c) return;
+  const f = get("SELECT * FROM company_files WHERE company_id = ? AND kind = 'rsa'", c.id);
+  if (!f) return res.status(404).json({ error: 'No RSA document' });
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (/^(image\/|application\/pdf)/.test(f.mime || '') && req.query.download !== '1') {
+    res.type(f.mime);
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(f.original_name)}`);
+    return sendStored(res, f.stored_name);
+  }
+  sendStored(res, f.stored_name, f.original_name);
+});
+
+r.delete('/:id/rsa-doc', (req, res) => {
+  const c = loadCompany(req, res);
+  if (!c) return;
+  if (!canEditCompany(req.user, c.id)) return res.status(403).json({ error: 'Only the ASE, an admin or the Ops team can change the RSA document' });
+  dropRsaFile(c.id);
+  P.saveRemarks(c.id, { doc: '' }, req.user.id);
+  res.json({ ok: true });
 });
 
 // ================= rejected students: guidance after a closed company =================

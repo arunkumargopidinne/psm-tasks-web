@@ -36,6 +36,15 @@ const monthsBetween = (from, to) => {
   return out.slice(0, 24);
 };
 
+/** Relevant / Irrelevant for a company row. The app writes its own column; most of the tracker uses its older
+ *  'Relevent/irrelevent' column, which is read when the app's column is empty. */
+const LEGACY_RELEVANCE = /^relev[ae]nt\s*\/\s*irrelev[ae]nt$/i;
+export function relevanceOf(d, s) {
+  let v = String(d[s.col_relevance] || '').trim();
+  if (!v) { const key = Object.keys(d).find((h) => LEGACY_RELEVANCE.test(h.trim())); v = key ? String(d[key] || '').trim() : ''; }
+  return /^irrel/i.test(v) ? 'Irrelevant' : /^rel/i.test(v) ? 'Relevant' : '';
+}
+
 export function companyFacts(c, s = getSettings()) {
   const d = JSON.parse(c.data_json || '{}');
   const std = canonicalStatus(c.status);
@@ -49,13 +58,13 @@ export function companyFacts(c, s = getSettings()) {
     types[t].appeared += r.appeared || 0;
   }
   const confirmed = parseSheetDate(d[s.col_confirm_date]);
-  const rel = String(d[s.col_relevance] || '').trim(), ex = String(d[s.col_exclusive] || '').trim();
+  const ex = String(d[s.col_exclusive] || '').trim();
   const f = {
     id: c.id, name: c.name, month: c.req_month, status: c.status || '', std: std || '', ase: c.ase || '',
     openings: num(d[NUMBER_COLS.openings]), applied: num(d[NUMBER_COLS.applied]), placed: num(d[NUMBER_COLS.placed]), profiles: num(d[s.col_profiles]),
     confirmedOn: confirmed ? `${confirmed.y}-${String(confirmed.m).padStart(2, '0')}-${String(confirmed.d).padStart(2, '0')}` : '',
     types,
-    relevance: /^irrel/i.test(rel) ? 'Irrelevant' : /^rel/i.test(rel) ? 'Relevant' : '',
+    relevance: relevanceOf(d, s),
     exclusive: /^(y|yes|true|exclusive)/i.test(ex),
   };
   f.placementMonth = f.confirmedOn ? f.confirmedOn.slice(0, 7) : f.month;

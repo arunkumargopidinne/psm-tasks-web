@@ -1,5 +1,5 @@
 // Forms for the company workflow steps, shared by the company page and the task page.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { Icon } from './icons.jsx';
 
@@ -115,16 +115,33 @@ const isUrl = (v) => !v || /^https?:\/\/\S+$/i.test(v.trim());
  * The three remark fields: reference document (link), drill-downs (link) and RSA (PSM remarks, short text).
  * Saving writes them to the sheet; RSA text also stops the RSA reminder.
  */
-export function RemarksForm({ companyId, value, needed, onDone }) {
-  const init = { ref: value?.ref || '', drill: value?.drill || '', rsa: value?.rsa || '' };
+export function RemarksForm({ companyId, value, file, needed, onDone }) {
+  const init = { ref: value?.ref || '', drill: value?.drill || '', rsa: value?.rsa || '', doc: value?.doc || '' };
+  const isFileLink = (v) => !!v && v.endsWith(`/api/companies/${companyId}/rsa-doc`);
   const [f, setF] = useState(init);
+  const [mode, setMode] = useState(isFileLink(init.doc) || (!init.doc && file) ? 'file' : 'link');
+  const [staged, setStaged] = useState(null); // file chosen, uploaded on save
+  const fileRef = useRef(null);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const changed = ['ref', 'drill', 'rsa'].some((k) => f[k].trim() !== init[k].trim());
-  const { error, busy, submit } = useSubmit(() => {
-    for (const [k, label] of [['ref', 'Reference document'], ['drill', 'Drill-downs']]) {
-      if (!isUrl(f[k])) return Promise.reject(new Error(`${label} must be a link starting with https://`));
+  const currentFile = isFileLink(f.doc) ? file : null;
+  const changed = staged || ['ref', 'drill', 'rsa', 'doc'].some((k) => f[k].trim() !== init[k].trim());
+  const pick = (e) => { const x = e.target.files?.[0]; e.target.value = ''; if (x) setStaged(x); };
+  const switchMode = (m) => {
+    setMode(m);
+    if (m === 'link') { setStaged(null); if (isFileLink(f.doc)) setF({ ...f, doc: '' }); }
+    else if (!isFileLink(f.doc)) setF({ ...f, doc: isFileLink(init.doc) ? init.doc : '' });
+  };
+  const { error, busy, submit } = useSubmit(async () => {
+    for (const [k, label] of [['ref', 'Reference document'], ['drill', 'Drill-downs'], ['doc', 'RSA document']]) {
+      if (!isUrl(f[k])) throw new Error(`${label} must be a link starting with https://`);
     }
-    return api(`/companies/${companyId}`, { method: 'PATCH', body: { remarks: f } });
+    let doc = f.doc.trim();
+    if (staged) {
+      const fd = new FormData();
+      fd.append('file', staged);
+      doc = (await api(`/companies/${companyId}/rsa-doc`, { method: 'POST', form: fd, timeout: 120000 })).link;
+    }
+    return api(`/companies/${companyId}`, { method: 'PATCH', body: { remarks: { ...f, doc } } });
   }, onDone);
   return (
     <form className="form remark-grid" onSubmit={submit}>
@@ -139,6 +156,39 @@ export function RemarksForm({ companyId, value, needed, onDone }) {
         <textarea rows="3" maxLength="1000" value={f.rsa} onChange={set('rsa')} required={needed}
           placeholder="Short summary: how students did, why they were rejected, what to prepare next time" />
       </label>
+      <div className="rsa-doc-field">
+        <div className="row between gap-s">
+          <span className="field-icon label-text"><Icon name="clip" size={15} /> RSA document</span>
+          <div className="seg small-seg" role="group" aria-label="RSA document as">
+            <button type="button" className={mode === 'link' ? 'on' : ''} onClick={() => switchMode('link')}>Link</button>
+            <button type="button" className={mode === 'file' ? 'on' : ''} onClick={() => switchMode('file')}>Upload file</button>
+          </div>
+        </div>
+        {mode === 'link' ? (
+          <input type="url" inputMode="url" value={f.doc} onChange={set('doc')} placeholder="https://docs.google.com/..." aria-label="RSA document link" />
+        ) : (
+          <>
+            <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.png,.jpg,.jpeg" onChange={pick} />
+            {staged || currentFile ? (
+              <div className="rsa-doc-row">
+                {staged ? (
+                  <span className="rsa-doc-file"><Icon name="file" size={18} /><span className="grow"><b>{staged.name}</b><span className="tiny muted">New file, uploaded when you save</span></span></span>
+                ) : (
+                  <a className="rsa-doc-file" href={currentFile.url} target="_blank" rel="noreferrer"><Icon name="file" size={18} />
+                    <span className="grow"><b>{currentFile.original_name}</b><span className="tiny muted">{currentFile.uploaded_by_name ? `${currentFile.uploaded_by_name}, ` : ''}{new Date(currentFile.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span></span></a>
+                )}
+                <span className="row gap-s">
+                  <button type="button" className="btn small ghost" onClick={() => fileRef.current?.click()}><Icon name="upload" size={15} /> Replace</button>
+                  <button type="button" className="icon-btn" aria-label="Remove the RSA document" title="Remove" onClick={() => { setStaged(null); setF({ ...f, doc: '' }); }}><Icon name="trash" size={16} /></button>
+                </span>
+              </div>
+            ) : (
+              <button type="button" className="btn small ghost self-start" onClick={() => fileRef.current?.click()}><Icon name="upload" size={15} /> Choose file</button>
+            )}
+            <span className="tiny muted">PDF, Word, Excel, PowerPoint, text or image. The sheet gets a link to the file.</span>
+          </>
+        )}
+      </div>
       <div className="row end">
         <button className="btn primary small" disabled={busy || !changed}>{busy ? 'Saving...' : 'Save to sheet'}</button>
       </div>

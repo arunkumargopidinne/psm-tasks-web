@@ -258,7 +258,7 @@ export default function CompanyDetail() {
   const keys = KEY_FIELDS.filter((k) => c.data[k]);
   const hidden = [c.cols.rsa, c.cols.ref, c.cols.drill, c.cols.assessment];
   const rest = Object.keys(c.data).filter((k) => c.data[k] && !KEY_FIELDS.includes(k) && !SHOWN_ELSEWHERE.includes(k) && !hidden.includes(k) && !ROUND_FIELD.test(k));
-  const hasRemarks = c.remarks.ref || c.remarks.drill || c.remarks.rsa;
+  const hasRemarks = c.remarks.ref || c.remarks.drill || c.remarks.rsa || c.remarks.doc;
 
   return (
     <div className="page">
@@ -365,10 +365,10 @@ export default function CompanyDetail() {
             <RefDocProgress job={refJob} />
             {c.rsaNeeded && <div className="alert warn small mb-s"><Icon name="alert" /> <span>Needed now: the process is "{c.status}". Reminders continue until the RSA remarks are saved.</span></div>}
             {c.perms.canEdit ? (
-              <RemarksForm key={JSON.stringify(c.remarks)} companyId={c.id} value={c.remarks} needed={c.rsaNeeded} onDone={(r) => saved(`Remarks saved.${sheetNote(r)}`)} />
+              <RemarksForm key={JSON.stringify([c.remarks, c.rsaDoc?.created_at])} companyId={c.id} value={c.remarks} file={c.rsaDoc} needed={c.rsaNeeded} onDone={(r) => saved(`Remarks saved.${sheetNote(r)}`)} />
             ) : hasRemarks ? (
               <>
-                <div className="doc-links"><DocLink href={c.remarks.ref} label="Reference document" icon="file" /><DocLink href={c.remarks.drill} label="Drill-downs" icon="layers" /></div>
+                <div className="doc-links"><DocLink href={c.remarks.ref} label="Reference document" icon="file" /><DocLink href={c.remarks.drill} label="Drill-downs" icon="layers" /><DocLink href={c.remarks.doc} label="RSA document" icon="clip" /></div>
                 {c.remarks.rsa && <p className="pre small mt-s">{c.remarks.rsa}</p>}
               </>
             ) : <Empty>No remarks yet.</Empty>}

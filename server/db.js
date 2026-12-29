@@ -359,6 +359,30 @@ CREATE TABLE IF NOT EXISTS external_placements (
 );
 CREATE INDEX IF NOT EXISTS idx_external_month ON external_placements(month);
 
+-- Files kept on a company, one per kind (kind 'rsa' = the RSA document); a new upload replaces the old file.
+CREATE TABLE IF NOT EXISTS company_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  stored_name TEXT NOT NULL,
+  mime TEXT,
+  size INTEGER,
+  uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE(company_id, kind)
+);
+
+-- Documents admins upload for the "Ask PSM" assistant to read (text only is kept).
+CREATE TABLE IF NOT EXISTS assistant_docs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL,
+  chars INTEGER NOT NULL DEFAULT 0,
+  uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 -- Files attached to a task when it is created (e.g. the assessment question paper).
 CREATE TABLE IF NOT EXISTS task_files (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -469,6 +493,7 @@ export const DEFAULT_SETTINGS = {
   col_training: 'Training status',
   col_assessment: 'Assessment',
   col_rsa: 'PSM - Remarks',            // RSA remarks (short text)
+  col_rsa_doc: 'RSA Document',         // link to the RSA document (pasted, or the app's link to an uploaded file)
   col_ref_doc: 'Reference Document',    // link
   col_drilldown: 'Drill Downs',         // link: questions asked in each round
   history_sources: 'Company Details, October, monthly companies', // past companies: tab names in this sheet and/or Google Sheet links

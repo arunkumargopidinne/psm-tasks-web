@@ -287,6 +287,7 @@ export function saveRemarks(companyId, r, by) {
     if (r.ref !== undefined) setCompanyField(companyId, s.col_ref_doc, r.ref);
     if (r.drill !== undefined) setCompanyField(companyId, s.col_drilldown, r.drill);
     if (r.rsa !== undefined) setCompanyField(companyId, s.col_rsa, r.rsa);
+    if (r.doc !== undefined) setCompanyField(companyId, s.col_rsa_doc || 'RSA Document', r.doc);
     if (!String(companyData(companyId)[s.col_rsa] || '').trim()) return [];
     const open = all("SELECT id FROM tasks WHERE company_id = ? AND kind = 'rsa' AND status = 'open'", companyId);
     open.forEach((t) => completeTask(t.id, by, 'Remarks saved'));
