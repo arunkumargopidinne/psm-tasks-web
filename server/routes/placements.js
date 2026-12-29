@@ -5,7 +5,7 @@ import { requireRole } from '../auth.js';
 import { isStaff } from '../taskService.js';
 import * as P from '../pipeline.js';
 import { kpiReport } from '../kpis.js';
-import { importPlacements, lastImport, placementsIn } from '../placements.js';
+import { importPlacements, lastImport, placementsIn, writePlacementsTab, sheetCopyInfo } from '../placements.js';
 
 const r = Router();
 const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
@@ -36,14 +36,23 @@ r.get('/', (req, res) => {
   res.json({
     from, to, months, sources,
     total: { internal: sum('internal'), external: sum('external'), total: sum('total'), bySource: Object.fromEntries(sources.map((src) => [src, students.filter((s) => s.source === src).length])) },
-    students, lastImport: lastImport(), availableMonths: allMonths, canImport: isStaff(req.user),
+    students, lastImport: lastImport(), sheetCopy: sheetCopyInfo(), availableMonths: allMonths, canImport: isStaff(req.user),
   });
 });
 
 /** Admin / Ops: upload the "All Placed Students" CSV (replaces the list). */
-r.post('/import', requireRole('admin', 'ops'), csvUpload.single('file'), (req, res) => {
+r.post('/import', requireRole('admin', 'ops'), csvUpload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Choose the CSV file' });
-  res.json(importPlacements(req.file.buffer.toString('utf8'), req.user.id));
+  const result = importPlacements(req.file.buffer.toString('utf8'), req.user.id);
+  res.json({ ...result, ...(await writePlacementsTab()) }); // also into the tracker's Placements tab
+});
+
+/** Admin / Ops: write the current list to the tracker's Placements tab again. */
+r.post('/write-sheet', requireRole('admin', 'ops'), async (req, res) => {
+  const out = await writePlacementsTab();
+  if (out.sheet === 'off') return res.status(400).json({ error: 'Writing to the tracker sheet is not set up (Google service account and spreadsheet).' });
+  if (out.sheet === 'failed') return res.status(502).json({ error: `Could not write the Placements tab: ${out.error}` });
+  res.json(out);
 });
 
 export default r;

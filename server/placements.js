@@ -105,3 +105,46 @@ export function externalByMonth() {
 }
 
 export const placementsIn = (from, to) => all('SELECT * FROM external_placements WHERE month >= ? AND month <= ? ORDER BY month DESC, name COLLATE NOCASE', from, to);
+
+// ---------- copy in the tracker spreadsheet ----------
+// The list is also written to a "Placements" tab of the company tracker (the sheet the app syncs companies with), replaced
+// on every upload. The app keeps working from its own copy; changes typed into that tab are not read back.
+export const PLACEMENTS_TAB = 'Placements';
+const SHEET_COLS = [
+  ['Month', (x) => { const [y, m] = x.month.split('-'); return `${MONTHS[+m - 1]} ${y}`; }],
+  ['Student ID', (x) => x.code], ['Student Name', (x) => x.name], ['Batch', (x) => x.batch],
+  ['Company', (x) => x.company], ['Job Role', (x) => x.role], ['CTC', (x) => x.ctc], ['Placed Through', (x) => x.source],
+  ['Placement Type', (x) => x.ptype], ['Placed Status', (x) => x.status], ['Centre', (x) => x.centre],
+  ['Placed Date (as entered)', (x) => x.placed_raw], ['Added Time', (x) => x.added_at],
+];
+
+/** Write the whole list to the Placements tab (creates the tab when missing). Returns { sheet: 'written' | 'off' | 'failed' }. */
+export async function writePlacementsTab() {
+  const { canWriteSheet } = await import('./sheetWriter.js');
+  const { sheetsApi, quoteTab } = await import('./google.js');
+  if (!canWriteSheet()) return { sheet: 'off' };
+  const id = getSettings().spreadsheet_id;
+  try {
+    const meta = await sheetsApi(id, '?fields=sheets.properties(title,sheetId,gridProperties)');
+    const rows = all('SELECT * FROM external_placements ORDER BY month DESC, name COLLATE NOCASE');
+    const need = { rowCount: Math.max(1000, rows.length + 50), columnCount: SHEET_COLS.length };
+    const tab = (meta.sheets || []).find((x) => x.properties.title === PLACEMENTS_TAB)?.properties;
+    if (!tab) {
+      await sheetsApi(id, ':batchUpdate', { method: 'POST', data: { requests: [{ addSheet: { properties: { title: PLACEMENTS_TAB, gridProperties: { ...need, frozenRowCount: 1 } } } }] } });
+    } else if ((tab.gridProperties?.rowCount || 0) < rows.length + 1 || (tab.gridProperties?.columnCount || 0) < need.columnCount) {
+      const g = { rowCount: Math.max(tab.gridProperties?.rowCount || 0, need.rowCount), columnCount: Math.max(tab.gridProperties?.columnCount || 0, need.columnCount) };
+      await sheetsApi(id, ':batchUpdate', { method: 'POST', data: { requests: [{ updateSheetProperties: { properties: { sheetId: tab.sheetId, gridProperties: g }, fields: 'gridProperties.rowCount,gridProperties.columnCount' } }] } });
+    }
+    await sheetsApi(id, `/values/${encodeURIComponent(`${quoteTab(PLACEMENTS_TAB)}!A:Z`)}:clear`, { method: 'POST', data: {} });
+    const values = [SHEET_COLS.map(([h]) => h), ...rows.map((x) => SHEET_COLS.map(([, f]) => f(x) ?? ''))];
+    await sheetsApi(id, `/values/${encodeURIComponent(`${quoteTab(PLACEMENTS_TAB)}!A1`)}?valueInputOption=RAW`, { method: 'PUT', data: { values } });
+    setSetting('_placements_sheet', JSON.stringify({ at: nowIso(), rows: rows.length }));
+    return { sheet: 'written', rows: rows.length };
+  } catch (e) {
+    console.warn('[placements-sheet]', e.message);
+    setSetting('_placements_sheet', JSON.stringify({ at: nowIso(), error: e.message }));
+    return { sheet: 'failed', error: e.message };
+  }
+}
+
+export const sheetCopyInfo = () => { const v = getSettings()._placements_sheet; return v ? JSON.parse(v) : null; };

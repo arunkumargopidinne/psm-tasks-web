@@ -5,6 +5,10 @@ import { Icon } from '../icons.jsx';
 
 const curMonth = () => new Date().toISOString().slice(0, 7);
 const PAGE = 100;
+const SHEET_NOTE = {
+  written: () => ' Also written to the Placements tab of the tracker sheet.',
+  failed: (x) => ` Could not write the Placements tab of the tracker sheet: ${x.error}. Use "Copy to sheet" to try again.`,
+};
 
 /** Internal (tracker companies) vs external split, as a thin stacked bar scaled to the busiest month. */
 function SplitBar({ internal, external, max }) {
@@ -45,6 +49,15 @@ export default function Placements() {
       && (!t || `${s.name} ${s.code} ${s.company} ${s.role} ${s.batch}`.toLowerCase().includes(t)));
   }, [d, search, source, month]);
 
+  const copyToSheet = async () => {
+    setBusy(true); setError(null);
+    try {
+      const x = await api('/placements/write-sheet', { method: 'POST', timeout: 120000 });
+      setFlash(`${x.rows} placements written to the Placements tab of the tracker sheet.`);
+      r.reload();
+    } catch (err) { setError(err); } finally { setBusy(false); }
+  };
+
   const upload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -54,7 +67,7 @@ export default function Placements() {
       const fd = new FormData();
       fd.append('file', file);
       const x = await api('/placements/import', { method: 'POST', form: fd, timeout: 120000 });
-      setFlash(`${x.imported} external placements loaded.${x.skipped.notExternal ? ` ${x.skipped.notExternal} internal rows skipped (counted from the companies).` : ''}`);
+      setFlash(`${x.imported} external placements loaded.${x.skipped.notExternal ? ` ${x.skipped.notExternal} internal rows skipped (counted from the companies).` : ''}${SHEET_NOTE[x.sheet]?.(x) || ''}`);
       r.reload();
     } catch (err) { setError(err); } finally { setBusy(false); }
   };
@@ -82,8 +95,9 @@ export default function Placements() {
             <>
               <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={upload} />
               <button type="button" className="btn primary compact" disabled={busy} onClick={() => fileRef.current?.click()}>
-                <Icon name="upload" size={16} /> {busy ? 'Uploading...' : 'Upload CSV'}
+                <Icon name="upload" size={16} /> {busy ? 'Working...' : 'Upload CSV'}
               </button>
+              {d?.lastImport && <button type="button" className="btn ghost compact" disabled={busy} onClick={copyToSheet}><Icon name="sheet" size={16} /> Copy to sheet</button>}
             </>
           )}
         </div>
@@ -96,6 +110,9 @@ export default function Placements() {
             {d.lastImport
               ? `Placed-students list uploaded ${fmtDateTime(d.lastImport.at)}${d.lastImport.byName ? ` by ${d.lastImport.byName}` : ''} (${d.lastImport.rows} external placements).`
               : canImport ? 'No placed-students list uploaded yet. Use "Upload CSV" with the "All Placed Students" export.' : 'The placed-students list has not been uploaded yet.'}
+            {d.sheetCopy && (d.sheetCopy.error
+              ? <span className="text-red"> Copy in the tracker sheet failed {fmtDateTime(d.sheetCopy.at)}: {d.sheetCopy.error}</span>
+              : ` Copied to the tracker sheet's Placements tab ${fmtDateTime(d.sheetCopy.at)} (${d.sheetCopy.rows} rows).`)}
           </p>
 
           <div className="stats">
