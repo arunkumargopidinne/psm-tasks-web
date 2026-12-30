@@ -27,7 +27,7 @@ async function open() {
   }
   const d = new DatabaseSync(':memory:');
   d.exec("ATTACH DATABASE ':memory:' AS qb");
-  await store.boot(d);
+  await store.boot(d, setupSchema);
   return d;
 }
 export const db = await open();
@@ -42,7 +42,182 @@ const upToDate = false;
 
 if (!upToDate) {
 
-db.exec(`
+setupSchema(db);
+
+// Roles are admin, ops (Ops team), mentor and employee (ASE). Until 2026-12 there was a 'manager' role and reviewer / mentor /
+// TAC links on each user: 'manager' becomes 'ops' and the links are dropped. The mentor role was added later. SQLite cannot
+// change a CHECK, so the table is rebuilt, with foreign keys off while swapping so nothing that points at users is touched.
+const usersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
+const hadManagers = usersSql.includes("'manager'");
+if (hadManagers || !usersSql.includes("'mentor'")) {
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.exec('BEGIN');
+    db.exec(`CREATE TABLE users_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin','ops','mentor','employee')),
+      sheet_alias TEXT,
+      phone TEXT,
+      monthly_target INTEGER,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    )`);
+    db.exec(`INSERT INTO users_new (id, name, email, password_hash, role, sheet_alias, phone, monthly_target, active, created_at)
+      SELECT id, name, email, password_hash, CASE role WHEN 'manager' THEN 'ops' ELSE role END, sheet_alias, phone, monthly_target, active, created_at FROM users`);
+    db.exec('DROP TABLE users');
+    db.exec('ALTER TABLE users_new RENAME TO users');
+    const broken = db.prepare('PRAGMA foreign_key_check').all();
+    if (broken.length) throw new Error(`roles migration: ${broken.length} broken references`);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  if (hadManagers) {
+  // seed placeholders: the PSM manager account becomes the Ops team; unused mentor / TAC accounts are switched off
+  db.prepare("UPDATE users SET name = 'Ops Team', email = 'ops@example.com' WHERE email = 'manager@example.com' AND NOT EXISTS (SELECT 1 FROM users WHERE email = 'ops@example.com')").run();
+  db.prepare("UPDATE users SET active = 0 WHERE email IN ('mentor@example.com','tac@example.com') AND NOT EXISTS (SELECT 1 FROM company_owners o WHERE o.user_id = users.id)").run();
+  }
+}
+// an early read of shifted IRP sheet rows put e-mail addresses in the slot column; they are not needed
+db.prepare("UPDATE irp_students SET slot = '' WHERE slot LIKE '%@%'").run();
+}
+
+// node:sqlite rejects `undefined` and booleans as parameters — normalise them.
+const norm = (p) => p.map((v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v));
+export const all = (sql, ...p) => db.prepare(sql).all(...norm(p));
+export const get = (sql, ...p) => db.prepare(sql).get(...norm(p));
+export const run = (sql, ...p) => db.prepare(sql).run(...norm(p));
+
+let txDepth = 0;
+export function tx(fn) {
+  if (txDepth > 0) return fn();
+  db.exec('BEGIN');
+  txDepth++;
+  try {
+    const r = fn();
+    db.exec('COMMIT');
+    return r;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  } finally {
+    txDepth--;
+  }
+}
+
+export const nowIso = () => new Date().toISOString();
+export const addHours = (h, from = Date.now()) => new Date(from + h * 3600_000).toISOString();
+
+// ---------- settings ----------
+export const DEFAULT_SETTINGS = {
+  spreadsheet_id: process.env.SPREADSHEET_ID || '',
+  sheet_tabs: process.env.SHEET_TABS || 'November',
+  col_company: 'Company Name',
+  col_owner: 'ASE',
+  col_status: 'Company Status',
+  col_req_date: 'Requirement Communication Date',
+  col_training: 'Training status',
+  col_assessment: 'Assessment',
+  col_rsa: 'PSM - Remarks',            // RSA remarks (short text)
+  col_rsa_doc: 'RSA Document',         // link to the RSA document (pasted, or the app's link to an uploaded file)
+  col_ref_doc: 'Reference Document',    // link
+  col_drilldown: 'Drill Downs',         // link: questions asked in each round
+  history_sources: 'Company Details, October, monthly companies', // past companies: tab names in this sheet and/or Google Sheet links
+  questions_sheet: '',
+  irp_sheet: process.env.IRP_SHEET || '', // IRP students: the combine_Unique_List tab
+  day_update_tab: 'Day_updates',        // tracker tab: Date | Company | Round | Update
+  day_update_hours: '16,17,18',         // hours (24h) to remind ASEs about missing day updates
+  col_confirm_date: 'Confirmation Date', // date a company was confirmed Hired & Closed / Rejected & Closed
+  col_profiles: 'No of Profiles Shared', // profiles shared with the company (KPI 4)
+  col_relevance: 'Position Relevance',  // Relevant / Irrelevant (position relevant to our students)
+  col_exclusive: 'Exclusive for INT OFF', // Yes / No: requirement only for Intensive Offline
+  kpi_projections: '{}',                // { "2026-11": { "internal": 40, "external": 10, "externalActual": 0 } }                  // question bank: sheet with one row per question asked (Company Name, Question, Primary Skill, ...)
+  notify_sound: 'chime',                // in-app reminder sound (see client/src/alarm.js)
+  notify_repeat: '1',                   // repeat the sound until the reminder is closed
+  interview_eve_time: '18:00',          // "interviews tomorrow" alert
+  interview_day_time: '08:30',          // "interviews today" alert
+  interview_before_minutes: '60',       // reminder this long before a timed interview (0 = off)
+  slack_webhook: '',
+  gchat_webhook: '',
+  calendar_id: '',
+  closed_statuses: 'Hired & Closed, Rejected & Closed, Drop, Closed and Rejected, Requirement closed',
+  sync_interval_minutes: '15',
+  default_reminder_hours: '5',
+  reminder_options: '2,5,12',
+  auto_tasks: '1',
+  close_tasks_on_company_close: '1',
+  remind_reviewers: '1',
+  quiet_start: '21',
+  quiet_end: '8',
+  timezone: 'Asia/Kolkata',
+  last_sync_at: '',
+  last_sync_result: '',
+};
+
+export function getSettings() {
+  const rows = all('SELECT key, value FROM settings');
+  const s = { ...DEFAULT_SETTINGS };
+  for (const r of rows) s[r.key] = r.value;
+  return s;
+}
+export function getSetting(key) {
+  const r = get('SELECT value FROM settings WHERE key = ?', key);
+  return r ? r.value : DEFAULT_SETTINGS[key];
+}
+export function setSetting(key, value) {
+  run(
+    'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    key,
+    value == null ? '' : String(value)
+  );
+}
+
+/** Persisted secret: env var wins, otherwise generated once and stored. */
+export function secret(key, gen = () => crypto.randomBytes(48).toString('hex')) {
+  const envKey = key.toUpperCase();
+  if (process.env[envKey]) return process.env[envKey];
+  let v = get('SELECT value FROM settings WHERE key = ?', `_${key}`)?.value;
+  if (!v) {
+    v = gen();
+    setSetting(`_${key}`, v);
+  }
+  return v;
+}
+
+if (!upToDate) {
+// Default task templates (auto-created for every new active company found in the sheet)
+if (!get('SELECT 1 FROM task_templates LIMIT 1')) {
+  const t = [
+    ['Conduct guidance meet / training for students', 'Plan and run the company-specific guidance meet or training. Note the date, attendees and material shared.', 5, 3],
+    ['Share student profiles with the company', 'Shortlist eligible students and share their profiles. Attach the shared sheet or mail as reference.', 5, 4],
+    ['Update round-wise results in the tracker', 'After each round, update applied / cleared / placed counts in the tracker and add remarks.', 12, 10],
+  ];
+  t.forEach(([title, description, h, d], i) =>
+    run('INSERT INTO task_templates(title, description, reminder_interval_hours, due_in_days, sort) VALUES (?,?,?,?,?)', title, description, h, d, i)
+  );
+}
+
+// The company workflow now creates a "Schedule guidance meet / mock interview" task for every newly
+// assigned company, so the old default template would remind people twice. Turn it off once.
+if (!get("SELECT 1 FROM settings WHERE key = '_migr_session_template'")) {
+  run("UPDATE task_templates SET enabled = 0 WHERE title = 'Conduct guidance meet / training for students'");
+  setSetting('_migr_session_template', '1');
+}
+
+if (!getSetting('questions_sheet') && process.env.QUESTIONS_SHEET) setSetting('questions_sheet', process.env.QUESTIONS_SHEET);
+}
+
+// ---------- tables and columns ----------
+// A function (not code at the top), because on Vercel it also runs while the data is loaded from the data sheet: the tables must
+// exist before the saved changes are replayed, or changes to a table added after the last snapshot would be dropped.
+function setupSchema(d) {
+  d.exec(`
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -398,185 +573,16 @@ CREATE TABLE IF NOT EXISTS file_blobs (
   data BLOB NOT NULL
 );
 `);
-
-// ---------- small migrations for databases created by older versions ----------
-function addColumn(table, col, def) {
-  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
-}
-addColumn('tasks', 'kind', "TEXT NOT NULL DEFAULT 'general'"); // general | session | assessment | rsa
-addColumn('tasks', 'meta_json', 'TEXT');                         // session type / assessment link etc.
-addColumn('companies', 'req_month', 'TEXT');                     // YYYY-MM from "Requirement Communication Date"
-addColumn('companies', 'moved_from', 'TEXT');                    // JSON: earlier month keys whose sheet rows are left behind (see moveToConfirmMonth)
-addColumn('users', 'monthly_target', 'INTEGER');                 // placements target per month (KPIs)
-addColumn('company_history', 'questions', 'TEXT');               // previously asked questions (text)
-addColumn('company_history', 'tab', 'TEXT');                     // tab of the history sheet the row came from
-addColumn('company_history', 'data_json', 'TEXT');               // the whole row, every column
-
-// Roles are admin, ops (Ops team), mentor and employee (ASE). Until 2026-12 there was a 'manager' role and reviewer / mentor /
-// TAC links on each user: 'manager' becomes 'ops' and the links are dropped. The mentor role was added later. SQLite cannot
-// change a CHECK, so the table is rebuilt, with foreign keys off while swapping so nothing that points at users is touched.
-const usersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
-const hadManagers = usersSql.includes("'manager'");
-if (hadManagers || !usersSql.includes("'mentor'")) {
-  db.exec('PRAGMA foreign_keys = OFF');
-  try {
-    db.exec('BEGIN');
-    db.exec(`CREATE TABLE users_new (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-      password_hash TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('admin','ops','mentor','employee')),
-      sheet_alias TEXT,
-      phone TEXT,
-      monthly_target INTEGER,
-      active INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-    )`);
-    db.exec(`INSERT INTO users_new (id, name, email, password_hash, role, sheet_alias, phone, monthly_target, active, created_at)
-      SELECT id, name, email, password_hash, CASE role WHEN 'manager' THEN 'ops' ELSE role END, sheet_alias, phone, monthly_target, active, created_at FROM users`);
-    db.exec('DROP TABLE users');
-    db.exec('ALTER TABLE users_new RENAME TO users');
-    const broken = db.prepare('PRAGMA foreign_key_check').all();
-    if (broken.length) throw new Error(`roles migration: ${broken.length} broken references`);
-    db.exec('COMMIT');
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  } finally {
-    db.exec('PRAGMA foreign_keys = ON');
-  }
-  if (hadManagers) {
-  // seed placeholders: the PSM manager account becomes the Ops team; unused mentor / TAC accounts are switched off
-  db.prepare("UPDATE users SET name = 'Ops Team', email = 'ops@example.com' WHERE email = 'manager@example.com' AND NOT EXISTS (SELECT 1 FROM users WHERE email = 'ops@example.com')").run();
-  db.prepare("UPDATE users SET active = 0 WHERE email IN ('mentor@example.com','tac@example.com') AND NOT EXISTS (SELECT 1 FROM company_owners o WHERE o.user_id = users.id)").run();
-  }
-}
-// an early read of shifted IRP sheet rows put e-mail addresses in the slot column; they are not needed
-db.prepare("UPDATE irp_students SET slot = '' WHERE slot LIKE '%@%'").run();
-}
-
-// node:sqlite rejects `undefined` and booleans as parameters — normalise them.
-const norm = (p) => p.map((v) => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v));
-export const all = (sql, ...p) => db.prepare(sql).all(...norm(p));
-export const get = (sql, ...p) => db.prepare(sql).get(...norm(p));
-export const run = (sql, ...p) => db.prepare(sql).run(...norm(p));
-
-let txDepth = 0;
-export function tx(fn) {
-  if (txDepth > 0) return fn();
-  db.exec('BEGIN');
-  txDepth++;
-  try {
-    const r = fn();
-    db.exec('COMMIT');
-    return r;
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  } finally {
-    txDepth--;
-  }
-}
-
-export const nowIso = () => new Date().toISOString();
-export const addHours = (h, from = Date.now()) => new Date(from + h * 3600_000).toISOString();
-
-// ---------- settings ----------
-export const DEFAULT_SETTINGS = {
-  spreadsheet_id: process.env.SPREADSHEET_ID || '',
-  sheet_tabs: process.env.SHEET_TABS || 'November',
-  col_company: 'Company Name',
-  col_owner: 'ASE',
-  col_status: 'Company Status',
-  col_req_date: 'Requirement Communication Date',
-  col_training: 'Training status',
-  col_assessment: 'Assessment',
-  col_rsa: 'PSM - Remarks',            // RSA remarks (short text)
-  col_rsa_doc: 'RSA Document',         // link to the RSA document (pasted, or the app's link to an uploaded file)
-  col_ref_doc: 'Reference Document',    // link
-  col_drilldown: 'Drill Downs',         // link: questions asked in each round
-  history_sources: 'Company Details, October, monthly companies', // past companies: tab names in this sheet and/or Google Sheet links
-  questions_sheet: '',
-  irp_sheet: process.env.IRP_SHEET || '', // IRP students: the combine_Unique_List tab
-  day_update_tab: 'Day_updates',        // tracker tab: Date | Company | Round | Update
-  day_update_hours: '16,17,18',         // hours (24h) to remind ASEs about missing day updates
-  col_confirm_date: 'Confirmation Date', // date a company was confirmed Hired & Closed / Rejected & Closed
-  col_profiles: 'No of Profiles Shared', // profiles shared with the company (KPI 4)
-  col_relevance: 'Position Relevance',  // Relevant / Irrelevant (position relevant to our students)
-  col_exclusive: 'Exclusive for INT OFF', // Yes / No: requirement only for Intensive Offline
-  kpi_projections: '{}',                // { "2026-11": { "internal": 40, "external": 10, "externalActual": 0 } }                  // question bank: sheet with one row per question asked (Company Name, Question, Primary Skill, ...)
-  notify_sound: 'chime',                // in-app reminder sound (see client/src/alarm.js)
-  notify_repeat: '1',                   // repeat the sound until the reminder is closed
-  interview_eve_time: '18:00',          // "interviews tomorrow" alert
-  interview_day_time: '08:30',          // "interviews today" alert
-  interview_before_minutes: '60',       // reminder this long before a timed interview (0 = off)
-  slack_webhook: '',
-  gchat_webhook: '',
-  calendar_id: '',
-  closed_statuses: 'Hired & Closed, Rejected & Closed, Drop, Closed and Rejected, Requirement closed',
-  sync_interval_minutes: '15',
-  default_reminder_hours: '5',
-  reminder_options: '2,5,12',
-  auto_tasks: '1',
-  close_tasks_on_company_close: '1',
-  remind_reviewers: '1',
-  quiet_start: '21',
-  quiet_end: '8',
-  timezone: 'Asia/Kolkata',
-  last_sync_at: '',
-  last_sync_result: '',
-};
-
-export function getSettings() {
-  const rows = all('SELECT key, value FROM settings');
-  const s = { ...DEFAULT_SETTINGS };
-  for (const r of rows) s[r.key] = r.value;
-  return s;
-}
-export function getSetting(key) {
-  const r = get('SELECT value FROM settings WHERE key = ?', key);
-  return r ? r.value : DEFAULT_SETTINGS[key];
-}
-export function setSetting(key, value) {
-  run(
-    'INSERT INTO settings(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    key,
-    value == null ? '' : String(value)
-  );
-}
-
-/** Persisted secret: env var wins, otherwise generated once and stored. */
-export function secret(key, gen = () => crypto.randomBytes(48).toString('hex')) {
-  const envKey = key.toUpperCase();
-  if (process.env[envKey]) return process.env[envKey];
-  let v = get('SELECT value FROM settings WHERE key = ?', `_${key}`)?.value;
-  if (!v) {
-    v = gen();
-    setSetting(`_${key}`, v);
-  }
-  return v;
-}
-
-if (!upToDate) {
-// Default task templates (auto-created for every new active company found in the sheet)
-if (!get('SELECT 1 FROM task_templates LIMIT 1')) {
-  const t = [
-    ['Conduct guidance meet / training for students', 'Plan and run the company-specific guidance meet or training. Note the date, attendees and material shared.', 5, 3],
-    ['Share student profiles with the company', 'Shortlist eligible students and share their profiles. Attach the shared sheet or mail as reference.', 5, 4],
-    ['Update round-wise results in the tracker', 'After each round, update applied / cleared / placed counts in the tracker and add remarks.', 12, 10],
-  ];
-  t.forEach(([title, description, h, d], i) =>
-    run('INSERT INTO task_templates(title, description, reminder_interval_hours, due_in_days, sort) VALUES (?,?,?,?,?)', title, description, h, d, i)
-  );
-}
-
-// The company workflow now creates a "Schedule guidance meet / mock interview" task for every newly
-// assigned company, so the old default template would remind people twice. Turn it off once.
-if (!get("SELECT 1 FROM settings WHERE key = '_migr_session_template'")) {
-  run("UPDATE task_templates SET enabled = 0 WHERE title = 'Conduct guidance meet / training for students'");
-  setSetting('_migr_session_template', '1');
-}
-
-if (!getSetting('questions_sheet') && process.env.QUESTIONS_SHEET) setSetting('questions_sheet', process.env.QUESTIONS_SHEET);
+  // small migrations for databases created by older versions
+  const addColumn = (table, col, def) => {
+    if (!d.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) d.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  };
+  addColumn('tasks', 'kind', "TEXT NOT NULL DEFAULT 'general'"); // general | session | assessment | rsa
+  addColumn('tasks', 'meta_json', 'TEXT');                         // session type / assessment link etc.
+  addColumn('companies', 'req_month', 'TEXT');                     // YYYY-MM from "Requirement Communication Date"
+  addColumn('companies', 'moved_from', 'TEXT');                    // JSON: earlier month keys whose sheet rows are left behind (see moveToConfirmMonth)
+  addColumn('users', 'monthly_target', 'INTEGER');                 // placements target per month (KPIs)
+  addColumn('company_history', 'questions', 'TEXT');               // previously asked questions (text)
+  addColumn('company_history', 'tab', 'TEXT');                     // tab of the history sheet the row came from
+  addColumn('company_history', 'data_json', 'TEXT');               // the whole row, every column
 }

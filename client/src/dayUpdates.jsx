@@ -24,6 +24,7 @@ const ROUND_NAMES = ['Resume Shortlisting', 'Telephonic Round', 'Assessment Roun
  */
 export function DayUpdateForm({ companyId, companies, rounds = [], onDone, onCancel }) {
   const [f, setF] = useState({ companyId: companyId || '', date: todayIso(), round: '', status: 'Completed', appeared: '', cleared: '', text: '' });
+  const [datePicked, setDatePicked] = useState(false); // the person chose the date: picking a round must not change it
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState(rounds);
@@ -37,8 +38,8 @@ export function DayUpdateForm({ companyId, companies, rounds = [], onDone, onCan
   const pickRound = (e) => {
     const name = e.target.value;
     const r = list.find((x) => x.name.toLowerCase() === name.trim().toLowerCase());
-    // ...and its date, so yesterday's round is saved as yesterday's update
-    const day = r?.date && r.date <= todayIso() && r.date >= daysAgo(14) ? r.date : null;
+    // ...and its date, so yesterday's round is saved as yesterday's update (unless a date was already chosen)
+    const day = !datePicked && r?.date && r.date <= todayIso() && r.date >= daysAgo(14) ? r.date : null;
     setF({ ...f, round: name, ...(day && { date: day }), ...(r && { status: r.status || f.status, appeared: r.estimated || r.appeared == null ? '' : String(r.appeared), cleared: r.cleared == null ? '' : String(r.cleared) }) });
   };
   const existing = list.find((x) => x.name.toLowerCase() === f.round.trim().toLowerCase());
@@ -61,7 +62,7 @@ export function DayUpdateForm({ companyId, companies, rounds = [], onDone, onCan
         </label>
       )}
       <div className="grid2">
-        <label>Date<input type="date" value={f.date} min={daysAgo(14)} max={todayIso()} onChange={set('date')} required /></label>
+        <label>Date<input type="date" value={f.date} min={daysAgo(14)} max={todayIso()} onChange={(e) => { setDatePicked(true); set('date')(e); }} required /></label>
         <label>Round
           <input list="du-rounds" value={f.round} onChange={pickRound} placeholder="e.g. Technical Round 1" />
           <datalist id="du-rounds">{[...new Set([...list.map((r) => r.name), ...ROUND_NAMES])].map((n) => <option key={n} value={n} />)}</datalist>

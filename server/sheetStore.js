@@ -31,6 +31,7 @@ let stale = false;        // another copy wrote at the same moment: rebuild from
 let lastPull = 0;
 let queue = Promise.resolve();
 export let ready = false;
+let needsCompact = false; // the app added tables / columns the snapshot does not have: write a new snapshot soon
 
 // ---------- helpers ----------
 const enc = encodeURIComponent;
@@ -62,7 +63,9 @@ function take() {
   session.close(); startSession();
   return cs.length ? cs : null;
 }
-export function hasChanges() { return !!pending.length || !!(session && session.changeset().length); }
+const unsaved = () => !!pending.length || !!(session && session.changeset().length);
+/** Something to write to the sheet (changes, or a snapshot with the new tables). */
+export function hasChanges() { return needsCompact || unsaved(); }
 
 const onConflict = (type) => (type === constants.SQLITE_CHANGESET_DATA || type === constants.SQLITE_CHANGESET_CONFLICT
   ? constants.SQLITE_CHANGESET_REPLACE : constants.SQLITE_CHANGESET_OMIT);
@@ -107,12 +110,24 @@ function parseSnapshot(cells) {
   return JSON.parse(unpack(cells.slice(1, n + 1).join('')).toString('utf8'));
 }
 
-/** Fills the database from a snapshot and the log rows after it. `first`: the tables do not exist yet. */
-function rebuild(snap, logRows, first) {
+/**
+ * Fills the database from a snapshot and the log rows after it. `first`: the tables do not exist yet; `prepare` then adds the
+ * tables and columns of this version of the app BEFORE the log is replayed (a change to a table the snapshot does not have
+ * would otherwise be dropped without a word).
+ */
+function rebuild(snap, logRows, first, prepare) {
   db.exec('PRAGMA foreign_keys = OFF');
   db.exec('BEGIN');
   try {
-    if (first) for (const sql of snap.schema) db.exec(sql);
+    if (first) {
+      for (const sql of snap.schema) db.exec(sql);
+      if (prepare) {
+        const shape = () => db.prepare("SELECT name, sql FROM main.sqlite_master WHERE sql IS NOT NULL ORDER BY name").all().map((x) => x.sql).join('\n');
+        const before = shape();
+        prepare(db);
+        if (shape() !== before) needsCompact = true;
+      }
+    }
     else for (const { name } of db.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table'").all()) if (!skip(name) || name === 'sqlite_sequence') db.exec(`DELETE FROM main."${name}"`);
     for (const [name, t] of Object.entries(snap.tables)) {
       if (!t.rows.length) continue;
@@ -162,15 +177,15 @@ async function readLog(from) {
 
 // ---------- public ----------
 /** Loads the data into `database` (empty, in memory). Called once when the server starts. */
-export async function boot(database) {
+export async function boot(database, prepare) {
   db = database;
   const { snap, tab, logRows } = await readAll();
-  rebuild(snap, logRows, true);
+  rebuild(snap, logRows, true, prepare);
   spreadIds();
   snapTab = tab; snapRow = snap.logRow; lastRow = snap.logRow + logRows.length;
   startSession();
   ready = true;
-  console.log(`[data] loaded from the data sheet: snapshot at row ${snap.logRow}, ${logRows.length} change(s) after it`);
+  console.log(`[data] loaded from the data sheet: snapshot at row ${snap.logRow}, ${logRows.length} change(s) after it${needsCompact ? '; new tables or columns, a new snapshot follows' : ''}`);
 }
 
 /** Adds this copy's changes to the sheet. */
@@ -226,7 +241,7 @@ export function flush() {
   return exclusive(async () => {
     await push();
     if (stale) await reload();
-    if (lastRow - snapRow >= COMPACT_AFTER && !hasChanges()) await compact();
+    if ((needsCompact || lastRow - snapRow >= COMPACT_AFTER) && !unsaved()) { await compact(); needsCompact = false; }
   });
 }
 
